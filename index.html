@@ -441,10 +441,10 @@ let paths = [], pathMode = "road", curPath = null;
 // medallions and labels: they sit on top of the map, in grid units, so they scale with it and export with it
 let items = [], selItem = -1, dragItem = null;
 const LABEL_STYLES = {
-  classic: { font: "'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif", weight: "600", italic: false, caps: false, spacing: 0.02, fill: "#2a1f15", halo: "rgba(246,238,218,0.85)" },
-  region: { font: "'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif", weight: "500", italic: false, caps: true, spacing: 0.32, fill: "rgba(250,246,236,0.94)", halo: "rgba(20,16,12,0.55)" },
-  water: { font: "'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif", weight: "500", italic: true, caps: false, spacing: 0.06, fill: "#d4e9f3", halo: "rgba(10,30,45,0.55)" },
-  plain: { font: "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", weight: "600", italic: false, caps: false, spacing: 0.01, fill: "#ffffff", halo: "rgba(0,0,0,0.6)" }
+  classic: { font: "'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif", weight: "600", italic: false, caps: false, spacing: 0.02, fill: "#2a1f15", halo: "rgba(246,238,218,0.9)", glow: "rgba(244,236,214,0.8)" },
+  region: { font: "'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif", weight: "500", italic: false, caps: true, spacing: 0.32, fill: "rgba(250,246,236,0.96)", halo: "rgba(20,16,12,0.7)", glow: "rgba(18,14,10,0.74)" },
+  water: { font: "'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif", weight: "500", italic: true, caps: false, spacing: 0.06, fill: "#d4e9f3", halo: "rgba(10,30,45,0.7)", glow: "rgba(8,26,40,0.72)" },
+  plain: { font: "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", weight: "600", italic: false, caps: false, spacing: 0.01, fill: "#ffffff", halo: "rgba(0,0,0,0.72)", glow: "rgba(0,0,0,0.7)" }
 };
 const pathCan = document.createElement("canvas"); pathCan.width = PW; pathCan.height = PH;
 const pctx = pathCan.getContext("2d", { willReadFrequently: true });
@@ -2686,7 +2686,11 @@ function drawLabel(g, x, y, it, k) {
   const sp = st.spacing * px, chars = [...txt];
   const widths = chars.map(c => g.measureText(c).width), total = widths.reduce((a, b) => a + b, 0) + sp * Math.max(0, chars.length - 1);
   let cx = x - total / 2;
-  g.strokeStyle = st.halo; g.lineWidth = Math.max(1, px * 0.12);
+  // a soft glow behind the lettering (as on printed maps) calms whatever lies underneath: snow, sea ice, smoke or lava
+  g.save(); g.fillStyle = st.glow; g.shadowColor = st.glow; g.shadowBlur = px * 0.55; g.strokeStyle = st.glow; g.lineWidth = px * 0.3;
+  for (let pass = 0; pass < 2; pass++) { cx = x - total / 2; chars.forEach((c, i) => { g.strokeText(c, cx, y); cx += widths[i] + sp; }); }
+  g.restore();
+  g.strokeStyle = st.halo; g.lineWidth = Math.max(1, px * 0.14);
   for (let pass = 0; pass < 2; pass++) {
     cx = x - total / 2;
     chars.forEach((c, i) => { if (pass === 0) g.strokeText(c, cx, y); else { g.fillStyle = st.fill; g.fillText(c, cx, y); } cx += widths[i] + sp; });
