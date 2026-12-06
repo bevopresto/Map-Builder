@@ -743,7 +743,10 @@ function compose(full) {
       const lk = lk0 > 0 ? Math.min(1, Math.max(0, lk0 + ((cN[i] - meanC) * 1.8 + (fbmF[i] - meanF) * 0.7) * lw)) : 0;
       if (lk > 0) { const lks = smooth(0.1, 0.6, lk0); h = h * (1 - lks) + elev * lks; } // a lake bed is smooth, so a shallow lake stays one sheet of water
       // land eases down to the sea over a wider band, so hills meet the water with a low shore rather than a sheer rock wall
-      let hh = (lf - 0.5) * 0.03 + smooth(0.5, 0.8, lf) * (0.1 + 0.9 * Math.pow(smooth(0.62, 1.0, LmidF[i]), 1.5)) * h;
+      // where that rise begins wanders along the coast: here the hills come down almost to the water as a headland,
+      // there they stand back behind a wider strip of low ground, so it never reads as one even step around the shore
+      const lmid = LmidF[i], cw = Math.min(1, (1 - lmid) * 3.5), lmv = lmid + ((cN[i] - meanC) * 2.2 + (fbmF[i] - meanF) * 0.6) * 0.32 * cw;
+      let hh = (lf - 0.5) * 0.03 + smooth(0.5, 0.8, lf) * (0.1 + 0.9 * Math.pow(smooth(0.52, 1.0, lmv), 1.25)) * h;
       if (lk > 0) {
         // a painted lake sinks a basin that fills with water. Lake depth: about 8 m shallow, 60 m middle, 300 m deep;
         // a deep lake's shore rises a little, so it can stand deep even in lowlands
@@ -1415,7 +1418,9 @@ const GL = (() => {
     }
     // (sand flattens the land, so where hills meet it the ground slopes down; that slope isn't bare rock)
     float sandNear = 1.0 - sm(0.0, 0.45, A.a);
-    cl = mix(cl, vec3(0.50, 0.47, 0.43), sm(0.12, 0.30, slope) * coastK * sandNear);
+    // low down near the sea, a steep slope shows rock only in broken patches (outcrops and slips), not one even band
+    float lowRock = mix(sm(-0.15, 0.45, snoise(p / 6.0 + 2010.0) * 0.7 + snoise(p / 2.2 + 2020.0) * 0.3), 1.0, sm(0.04, 0.1, hl));
+    cl = mix(cl, vec3(0.50, 0.47, 0.43), sm(0.12, 0.30, slope) * coastK * sandNear * lowRock);
     cl = mix(cl, vec3(0.36, 0.34, 0.33), sm(0.35, 0.65, slope) * coastK * sandNear);
     cl = mix(cl, vec3(0.30, 0.28, 0.27), jagS * sm(0.15, 0.4, slope) * 0.55); // jagged crags: dark, bare rock
     // volcano cones are dark volcanic ground
