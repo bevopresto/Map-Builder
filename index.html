@@ -451,7 +451,7 @@ const LvA = new Uint8Array(N); // how many ageings since each lava cell flowed, 
 const Tb = new Uint8Array(N), TbH = new Uint8Array(N); // lava tubes, and how hot they still are
 const TbF = new Float32Array(N), TbHF = new Float32Array(N), LvAF = new Float32Array(N), LvBig = new Float32Array(N);
 let steamSrc = []; // where hot lava meets water: [x, y, strength, lake]
-const Sc = new Float32Array(N); // hand sculpting, in height units, added on top of the painted land
+const Sc = new Float32Array(N), ScF = new Float32Array(N); // hand sculpting, in height units, added on top of the painted land (ScF: lightly smoothed)
 let sculptMode = "ridge", flatTarget = null;
 const SIp = new Uint8Array(N), SIF = new Float32Array(N); // painted sea ice: 0 natural, 1-255 cover; softened field
 let landSurf = -1; // surface laid down by the Land brush: -1 keep what's there, 0 natural, 1-4 a surface
@@ -540,7 +540,8 @@ const canvas = $("map"), ctx = canvas.getContext("2d");
 canvas.width = W; canvas.height = H;
 const img = ctx.createImageData(W, H), px = img.data;
 const gcan = $("guide"), gctx = gcan.getContext("2d");
-gcan.width = W; gcan.height = H;
+gcan.width = W * 2; gcan.height = H * 2; // twice the grid, so the guide stays sharp when zoomed in
+let guideHas = false, guideDirty = false;
 
 // ---------- Noise (seeded 2D simplex) ----------
 function makeNoise(seed) {
@@ -663,6 +664,7 @@ function compose(full) {
     box = [Math.max(0, Math.floor(dirtyBox[0] - m)), Math.max(0, Math.floor(dirtyBox[1] - m)), Math.min(W - 1, Math.ceil(dirtyBox[2] + m)), Math.min(H - 1, Math.ceil(dirtyBox[3] + m))];
   }
   if (full || box) dirtyBox = null; // each live frame rebuilds only what the brush touched since the last frame
+  blur(Sc, ScF, 1, 2); // sculpted shapes are softened a touch, so no grid steps show along a crest
   for (let i = 0; i < N; i++) tmpA[i] = L[i] / 255;
   blur(tmpA, Lf, 3, 2);
   blur(tmpA, LmidF, 10, 2);
@@ -749,7 +751,7 @@ function compose(full) {
         hh += Math.max(0, dd - 0.012) * 0.6 * smooth(0, 0.35, lk0); // the whole basin is lifted with its shore, so no rim forms inside the water
         hh = Math.max(0.0006, hh - lk * lk * (3 - 2 * lk) * dd * (1 + 6 * h));
       }
-      if (Sc[i]) hh = Math.max(0.0005, hh + Sc[i]); // hand sculpting: never sinks land into the sea
+      if (ScF[i]) hh = Math.max(0.0005, hh + ScF[i]); // hand sculpting: never sinks land into the sea
       if (LvT[i]) hh += LvT[i]; // hand-painted lava builds up the ground a little
       if (StF[i] > 0.02 && !lakeD[i] && LkF[i] < 0.15) hh = Math.max(0.0006, hh - 0.0018 * StF[i]); // a drawn stream cuts its own channel, up to the lake it runs into
       Hc[i] = hh;
@@ -1854,7 +1856,7 @@ const GL = (() => {
     if (P.t) {
       rows((a0, b0) => { for (let i = a0, j = a0 * 4; i <= b0; i++, j += 4) {
         pa[j] = hBlur[i]; pa[j + 1] = weathered && !lakeD[i] ? Math.min(1, rivS[i] * 1.6) : 0; pa[j + 2] = sedF[i]; pa[j + 3] = MF[i];
-        pb[j] = roughF[i]; pb[j + 1] = coastF[i]; pb[j + 2] = Math.min(1, Math.max(0, (baseF[i] + Math.max(0, Sc[i]) * 9) / 3)); pb[j + 3] = fbmF[i];
+        pb[j] = roughF[i]; pb[j + 1] = coastF[i]; pb[j + 2] = Math.min(1, Math.max(0, (baseF[i] + Math.max(0, ScF[i]) * 6) / 3)); pb[j + 3] = fbmF[i];
       } });
       put(1, tA, pa); put(2, tB, pb);
     }
@@ -2448,7 +2450,7 @@ function sculptBrush(cx, cy, o) {
     const n = 0.8 + 0.4 * (fbmF[i] - meanF + 0.5);
     const fe = t <= inner ? 1 : 1 - smooth(inner, 1, t);
     // a ridge: a sharp crest with craggy spurs and gullies down its flanks; a valley: a V that narrows to its floor
-    if (sculptMode === "ridge") { const crag = 0.7 + 0.6 * Math.min(1, Math.max(0, ridgeF[i] - meanR + 0.5)); const tgt = Hs * Math.pow(1 - t, 1.8) * n * crag * st * fe; if (tgt > Sc[i]) Sc[i] = tgt; }
+    if (sculptMode === "ridge") { const crag = 0.78 + 0.44 * Math.min(1, Math.max(0, ridgeF[i] - meanR + 0.5)); const q = 1 - t * t, tgt = Hs * (0.55 * Math.pow(1 - t, 1.7) + 0.45 * q * q * (1 - t)) * n * crag * st * fe; if (tgt > Sc[i]) Sc[i] = tgt; } // a crest rounded off at the very top, with craggy flanks
     else if (sculptMode === "valley") { const tgt = -Hs * Math.pow(1 - t, 1.1) * n * st * fe; if (tgt < Sc[i]) Sc[i] = tgt; }
     else if (sculptMode === "smooth") {
       const xa = Math.max(0, x - r3), xb = Math.min(W - 1, x + r3), ya = Math.max(0, y - r3), yb = Math.min(H - 1, y + r3);
@@ -3481,24 +3483,29 @@ $("guideFile").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const im = new Image();
   im.onload = () => {
-    gctx.clearRect(0, 0, W, H);
-    const s = Math.min(W / im.width, H / im.height), w = im.width * s, h = im.height * s;
-    gctx.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
-    URL.revokeObjectURL(im.src);
-    $("guideCtl").hidden = false; guideShown = true; applyGuide();
+    drawGuide(im); URL.revokeObjectURL(im.src);
+    guideShown = true; applyGuide(); guideDirty = true; syncName();
     if (view === "map" && !hasLand) setView("paint");
-    setStatus("Guide image loaded. Paint over it; it is never part of the map.");
+    setStatus("Guide image loaded. It's saved with the map, but never part of the map itself.");
   };
   im.src = URL.createObjectURL(f);
   e.target.value = "";
 };
+function drawGuide(im) {
+  const GW = gcan.width, GH = gcan.height;
+  gctx.clearRect(0, 0, GW, GH);
+  const s = Math.min(GW / im.width, GH / im.height), w = im.width * s, h = im.height * s;
+  gctx.drawImage(im, (GW - w) / 2, (GH - h) / 2, w, h);
+  guideHas = true; $("guideCtl").hidden = false;
+}
+function clearGuide() { gctx.clearRect(0, 0, gcan.width, gcan.height); guideHas = false; $("guideCtl").hidden = true; }
 function applyGuide() {
   gcan.style.opacity = guideShown ? $("guideOpacity").value / 100 : 0;
   $("guideToggle").textContent = guideShown ? "Hide" : "Show";
 }
-$("guideOpacity").oninput = applyGuide;
-$("guideToggle").onclick = () => { guideShown = !guideShown; applyGuide(); };
-$("guideRemove").onclick = () => { gctx.clearRect(0, 0, W, H); $("guideCtl").hidden = true; $("guideMenu").hidden = true; };
+$("guideOpacity").oninput = () => { applyGuide(); guideDirty = true; syncName(); };
+$("guideToggle").onclick = () => { guideShown = !guideShown; applyGuide(); guideDirty = true; syncName(); };
+$("guideRemove").onclick = () => { clearGuide(); $("guideMenu").hidden = true; guideDirty = true; syncName(); };
 
 // Save / open / export
 let dl = null;
@@ -3562,8 +3569,8 @@ const FILE_LAYERS = () => [["land", L, 0], ["level", T, 0], ["rough", Rg, 128], 
   ["jagged", Jg, 0], ["lavaPaint", LvT, 0], ["seaIce", SIp, 0], ["lavaRock", LvR, 0], ["lavaFresh", LvF, 0], ["lavaOld", LvO, 0], ["lavaAge", LvA, 0],
   ["tubes", Tb, 0], ["tubeHeat", TbH, 0], ["lift", LiftA, 1], ["forestDensity", FoM, 128], ["age", D, 0]];
 const bytesOf = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
-function isDirty() { const cur = histPos ? hist[histPos - 1] : null; return cur !== savedStep || (!!cur && (cur.ver || 0) !== savedVer); }
-function markSaved() { savedStep = histPos ? hist[histPos - 1] : null; savedVer = savedStep ? savedStep.ver || 0 : 0; syncName(); }
+function isDirty() { const cur = histPos ? hist[histPos - 1] : null; return guideDirty || cur !== savedStep || (!!cur && (cur.ver || 0) !== savedVer); }
+function markSaved() { guideDirty = false; savedStep = histPos ? hist[histPos - 1] : null; savedVer = savedStep ? savedStep.ver || 0 : 0; syncName(); }
 function syncName() {
   const b = $("mapNameBtn"); if (!b) return; const d = isDirty(); b.textContent = mapName; b.classList.toggle("dirty", d);
   if (DESK && (syncName.last !== mapName + d + mapPath)) { syncName.last = mapName + d + mapPath; DESK.docState({ name: mapName, dirty: d, path: mapPath }); }
@@ -3603,10 +3610,12 @@ async function packMap() {
   const add = u8 => { parts.push(u8); const r = { o: off, n: u8.byteLength }; off += u8.byteLength; return r; };
   const layers = {}; for (const [n, a] of FILE_LAYERS()) layers[n] = add(bytesOf(a));
   const pv = await previewPng(), preview = pv ? add(pv) : null;
+  let guide = null; // the guide image travels with the map
+  if (guideHas) { const gb = await new Promise(r => gcan.toBlob(r, "image/webp", 0.88)); if (gb) guide = { ...add(new Uint8Array(await gb.arrayBuffer())), opacity: +$("guideOpacity").value, shown: guideShown }; }
   const names = histLayers.map(a => (FILE_LAYERS().find(r => r[1] === a) || [null])[0]);
   const steps = hist.slice(Math.max(0, histPos - FILE_HISTORY), histPos).map(st => ({ label: st.label, time: st.time, mb: st.mb, ma: st.ma,
     tiles: st.tiles.map(q => ({ l: names[q.l], tx: q.tx, ty: q.ty, b: add(bytesOf(q.before)), a: add(bytesOf(q.after)) })) }));
-  const head = { app: "bevs-map-builder", format: FILE_FORMAT, name: mapName, w: W, h: H, saved: Date.now(), settings: mapSettings(), layers, preview, steps };
+  const head = { app: "bevs-map-builder", format: FILE_FORMAT, name: mapName, w: W, h: H, saved: Date.now(), settings: mapSettings(), layers, preview, guide, steps };
   const js = new TextEncoder().encode(JSON.stringify(head)), pre = new Uint8Array(12);
   pre.set([66, 69, 86, 77, 65, 80, 0, FILE_FORMAT]); new DataView(pre.buffer).setUint32(8, js.byteLength, true); // "BEVMAP"
   return new Response(new Blob([pre, js, ...parts]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
@@ -3690,6 +3699,13 @@ async function openMapFile(f) {
   histFlush(); clearTimeout(histTimer); histPending = null;
   applyMap(m.head.settings, m.layers);
   restoreHistory(m.head.steps, m.get);
+  clearGuide();
+  if (m.head.guide && m.get) {
+    try {
+      const im = await createImageBitmap(new Blob([m.get(m.head.guide)], { type: "image/webp" }));
+      drawGuide(im); $("guideOpacity").value = m.head.guide.opacity || 40; guideShown = m.head.guide.shown !== false; applyGuide();
+    } catch (e) {}
+  }
   mapName = m.head.name || f.name.replace(/\.(bevmap|json)$/i, "") || "Untitled map";
   mapPath = f.deskPath && /\.bevmap$/i.test(f.deskPath) ? f.deskPath : null;
   if (mapPath) mapName = f.name.replace(/\.bevmap$/i, ""); // in the app, the file's name is the map's name
@@ -3706,7 +3722,7 @@ async function okToLeave(doing) {
 function newMap() {
   if (busy) return;
   $("newBtn").onclick(); clearTimeout(histTimer); histPending = null;
-  histInit(); mapName = "Untitled map"; mapPath = null; markSaved();
+  histInit(); clearGuide(); mapName = "Untitled map"; mapPath = null; markSaved();
   setStatus("New map: an empty sea, ready to paint.");
 }
 if (DESK) {
