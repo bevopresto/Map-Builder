@@ -26,6 +26,10 @@
   button.primary{background:var(--accent);color:#1b1408;border-color:var(--accent);font-weight:600}
   button.primary.stale{box-shadow:0 0 0 3px rgba(217,163,91,.28)}
   .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px}
+  .mixrow{display:flex;flex-direction:column;gap:6px;margin-top:16px;color:var(--muted)}
+  .mixrow b{color:var(--text);font-weight:600}
+  .mixrow input{width:100%}
+  .mixrow.off{opacity:.45;pointer-events:none}
   .ib{display:inline-flex;align-items:center;gap:6px}
   .ib .ico{width:15px;height:15px;flex:none;opacity:.9}
   .seg button{border:0;background:transparent;padding:5px 14px;border-radius:6px;color:var(--muted)}
@@ -354,6 +358,10 @@
         <button id="ageAllBtn">Age the whole map</button>
         <button id="resetAgeBtn">Reset ageing</button>
       </div>
+      <label class="mixrow" id="ageMixRow" title="Dial the weathering back to find the right amount. Ageing again carries on from what you see">
+        <span>Weathering shown <b id="ageMixVal">100%</b></span>
+        <input type="range" id="ageMix" min="0" max="100" value="100">
+      </label>
     </div>
     <div class="opts" data-for="hand" hidden>
       <h2>Hand</h2><p class="sub">Drag to move around the map. You can also hold Space with any tool.</p>
@@ -1920,7 +1928,7 @@ const GL = (() => {
     { const wv = windVec(); gl.uniform3f(U.uWind, wv[0], wv[1], sun.windStr / 100); }
     gl.uniform1f(U.uWorld, worldScale());
     gl.uniform1f(U.uDune, S.height.dunes / 100);
-    gl.uniform1f(U.uAged, aged ? 1 : 0);
+    gl.uniform1f(U.uAged, aged ? ageMix : 0);
     gl.uniform1f(U.uLive, live ? 1 : 0);
     gl.uniform1f(U.uPx, px);
     // only smoking and erupting volcanoes need drawing here (quiet ones are just land), up to 64 of them
@@ -2254,7 +2262,7 @@ function buildRivers() {
 }
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 const D0 = new Float32Array(N), dChg = new Float32Array(N), lakeAge = new Uint8Array(N);
-function startAge() { lavaAdd.fill(0); for (let i = 0; i < N; i++) lakeAge[i] = lakeD[i] > 0 ? 1 : 0; if (!aged) { D.fill(0); aged = true; } D0.set(D); for (let i = 0; i < N; i++) E[i] = Hc[i] - lakeHc[i] + D[i]; } // weather the lake beds, not the water
+function startAge() { if (ageMix < 1) { for (let i = 0; i < N; i++) D[i] *= ageMix; ageMix = 1; syncAgeMixUI(); } lavaAdd.fill(0); for (let i = 0; i < N; i++) lakeAge[i] = lakeD[i] > 0 ? 1 : 0; if (!aged) { D.fill(0); aged = true; } D0.set(D); for (let i = 0; i < N; i++) E[i] = Hc[i] - lakeHc[i] + D[i]; } // weather the lake beds, not the water
 function finishAge(lavaOnly) {
   for (let i = 0; i < N; i++) D[i] = E[i] - (Hc[i] - lakeHc[i]) - lavaAdd[i];
   if (S.age.keep && !lavaOnly) {
@@ -2276,9 +2284,12 @@ function finishAge(lavaOnly) {
   buildRivers();
 }
 // After the land changes: rebuild the aged surface from the new land plus the weathering already done
+let ageMix = 1; // how much of the weathering is shown: 0 = fresh land, 1 = all of it
+function syncAgeMixUI() { const r = $("ageMixRow"); if (!r) return; r.classList.toggle("off", !aged); $("ageMix").value = Math.round(ageMix * 100); $("ageMixVal").textContent = Math.round(ageMix * 100) + "%"; }
 function syncAged(fast) {
+  syncAgeMixUI();
   if (!aged) return;
-  for (let i = 0; i < N; i++) E[i] = Hc[i] - lakeHc[i] + D[i];
+  for (let i = 0; i < N; i++) E[i] = Hc[i] - lakeHc[i] + D[i] * ageMix;
   if (!fast) buildRivers();
 }
 // ---------- Glaciers, braided rivers, forests ----------
@@ -2933,7 +2944,7 @@ async function ageLand() {
 }
 function resetAge() {
   if (busy || !aged) return;
-  snapshot("Reset ageing"); D.fill(0); aged = false; weathered = false; render();
+  snapshot("Reset ageing"); D.fill(0); aged = false; weathered = false; ageMix = 1; render(); syncAgeMixUI();
   setStatus("Ageing removed. The land is fresh again.");
 }
 
@@ -2950,7 +2961,7 @@ const HIST_MAX_STEPS = 300, HIST_MAX_BYTES = 400 * 1024 * 1024;
 function histLayerList() {
   return [L, T, Rg, Cg, M, D, ...SURF, Rn, Cd, Lk, Ld, Ip, FoN, FoB, FoI, FoX, Gz, SIp, Sc, SHp, Jg, LvT, LvR, LvF, LvO, LvA, Tb, TbH, LiftA, FoM];
 }
-function histMetaNow() { return JSON.stringify({ V: volcanoes, P: paths, IT: items, Wt: weathered, Ag: aged }); }
+function histMetaNow() { return JSON.stringify({ V: volcanoes, P: paths, IT: items, Wt: weathered, Ag: aged, Am: ageMix }); }
 function histInit() {
   histLayers = histLayerList();
   histBase = histLayers.map(a => a.slice());
@@ -3027,13 +3038,13 @@ function snapshot(label) {
 function applyStep(st, dir) {
   for (const q of st.tiles) { const d = dir < 0 ? q.before : q.after; tilePut(histLayers[q.l], q.tx, q.ty, d); tilePut(histBase[q.l], q.tx, q.ty, d); }
   const m = JSON.parse(dir < 0 ? st.mb : st.ma);
-  volcanoes = m.V; paths = m.P; items = m.IT; weathered = !!m.Wt; aged = !!m.Ag; histMeta = dir < 0 ? st.mb : st.ma;
+  volcanoes = m.V; paths = m.P; items = m.IT; weathered = !!m.Wt; aged = !!m.Ag; ageMix = m.Am == null ? 1 : m.Am; histMeta = dir < 0 ? st.mb : st.ma;
 }
 function afterHistory(msg) {
   climDirty = true; selV = -1; selItem = -1;
   if (typeof drawMarks === "function") { syncItemPanel(); drawMarks(); }
   drawPaths(); rasterStreams(); syncVolcanoPanel(); drawVolMarks();
-  compose(true); render(); syncHistUI(); setStatus(msg);
+  compose(true); syncAged(false); render(); syncHistUI(); setStatus(msg);
 }
 function doUndo() {
   if (busy) return; histFlush();
@@ -3389,6 +3400,14 @@ function syncSliders() { document.querySelectorAll(".slider").forEach(el => el.s
 document.querySelectorAll("#viewSeg button").forEach(b => b.onclick = () => !busy && setView(b.dataset.view));
 $("ageBtn").onclick = ageLand;
 $("ageAllBtn").onclick = ageLand;
+let mixDrag = false;
+$("ageMix").oninput = e => {
+  if (!aged || busy) return;
+  if (!mixDrag) { snapshot("Adjust weathering"); mixDrag = true; }
+  ageMix = e.target.value / 100; $("ageMixVal").textContent = e.target.value + "%";
+  syncAged(true); renderMap(true, { parts: { t: 1 } }); // a quick preview while dragging
+};
+$("ageMix").onchange = () => { if (!aged) return; mixDrag = false; syncAged(false); renderMap(); setStatus("Showing " + Math.round(ageMix * 100) + "% of the weathering. Ageing again carries on from here."); };
 $("resetAgeBtn").onclick = resetAge;
 $("eruptBtn").onclick = eruptNow;
 $("reshapeBtn").onclick = () => { if (selV < 0 || busy) return; snapshot("Reshape volcano"); volcanoes[selV].seed = (Math.random() * 4294967296) >>> 0; compose(true); syncAged(false); render(); };
@@ -3603,7 +3622,7 @@ function askChoice(msg, labels) {
 function mapSettings() {
   return { sandTone: S.height.tone, natLakes: S.land.lakes, mapKm, natGlaciers: S.climate.glaciers, groundTexture: S.climate.texture, sun: { ...sun },
     natForests: S.forest.natural, dunes: S.height.dunes, frozenSeas: S.climate.frozen, iceDrift: S.climate.drift, coastDetail: S.land.detail,
-    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, aged, weathered };
+    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, aged, weathered, ageMix };
 }
 function previewPng() {
   const src = view === "map" && GL ? GL.canvas : canvas;
@@ -3676,7 +3695,7 @@ function applyMap(d, layers) {
   volcanoes = Array.isArray(d.volcanoes) ? d.volcanoes : []; selV = -1;
   paths = Array.isArray(d.paths) ? d.paths : []; curPath = null;
   items = Array.isArray(d.items) ? d.items : []; selItem = -1;
-  aged = !!d.aged; if (!aged) D.fill(0); weathered = !!d.weathered;
+  aged = !!d.aged; if (!aged) D.fill(0); weathered = !!d.weathered; ageMix = d.ageMix == null ? 1 : d.ageMix;
   clearSelection(); drawPaths(); rasterStreams(); syncItemPanel(); drawMarks(); syncVolcanoPanel(); drawVolMarks();
   climDirty = true; compose(true); syncAged(false); render();
   $("empty").style.display = hasLand ? "none" : "";
@@ -3879,7 +3898,7 @@ setPathMode("road");
 $("volmarks").parentNode.appendChild(selCan);
 { const mc = document.createElement("canvas"); mc.id = "markCan"; $("main").appendChild(mc); }
 syncItemPanel(); drawMarks();
-histInit();
+histInit(); syncAgeMixUI();
 if (DESK) DESK.ready();
 syncSelPanel();
 drawPaths();
