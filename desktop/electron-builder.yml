@@ -40,4 +40,6 @@ mac:
   identity: null
 publish:
   provider: github
+  owner: bevopresto
+  repo: Map-Builder
   releaseType: release

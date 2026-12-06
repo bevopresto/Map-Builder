@@ -5,6 +5,7 @@
   "description": "Bev's Map Builder: photorealistic fantasy maps.",
   "author": "Bevan Preston",
   "main": "main.js",
+  "repository": "https://github.com/bevopresto/Map-Builder",
   "scripts": {
     "start": "node scripts/prepare.js && electron .",
     "dist": "node scripts/prepare.js && electron-builder --win --publish never",
