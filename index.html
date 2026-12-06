@@ -751,7 +751,7 @@ function compose(full) {
       }
       if (Sc[i]) hh = Math.max(0.0005, hh + Sc[i]); // hand sculpting: never sinks land into the sea
       if (LvT[i]) hh += LvT[i]; // hand-painted lava builds up the ground a little
-      if (StF[i] > 0.02) hh = Math.max(0.0006, hh - 0.0018 * StF[i]); // a drawn stream cuts its own channel
+      if (StF[i] > 0.02 && !lakeD[i] && LkF[i] < 0.15) hh = Math.max(0.0006, hh - 0.0018 * StF[i]); // a drawn stream cuts its own channel, up to the lake it runs into
       Hc[i] = hh;
     } else {
       // the sea floor shelves away gradually: a little right at the shore, more over the next stretch, deep far out
@@ -1175,10 +1175,12 @@ const GL = (() => {
     }
     return b;
   }
-  // the worn-in profile of roads and tracks: soft-edged, a little wider than the line itself
+  // the worn-in profile of roads, tracks and streams: soft-edged, a little wider than the line itself.
+  // Streams sit in a gully a touch deeper than a track, with gently sloping banks
   float pathCut(vec2 q, vec2 wob){
-    float r = textureLod(tP, q / uMap, 1.3).r, t = textureLod(tP, (q + wob) / uMap, 1.3).g;
-    return clamp(r * 1.3, 0.0, 1.0) + clamp(t * 1.4, 0.0, 1.0) * 0.55;
+    float r = textureLod(tP, q / uMap, 1.3).r; vec2 ts = textureLod(tP, (q + wob) / uMap, 1.3).gb;
+    float sw = textureLod(tP, (q + wob) / uMap, 2.3).b; // a wider, shallower valley around the stream's own channel
+    return clamp(r * 1.3, 0.0, 1.0) + clamp(ts.x * 1.4, 0.0, 1.0) * 0.55 + clamp(ts.y * 1.5, 0.0, 1.0) * 0.6 + clamp(sw * 2.0, 0.0, 1.0) * 0.35;
   }
   float levee(vec2 q){ float b = texture(tD, q / uMap).b; return smoothstep(0.2, 0.42, b) * smoothstep(0.72, 0.5, b); }
   float tubeR(vec2 q){ return smoothstep(0.25, 0.9, texture(tK, q / uMap).r); }
@@ -1674,7 +1676,7 @@ const GL = (() => {
       float tEdge = trackA * (1.0 - sm(0.3, 0.7, Pt.g)) * pSharp;
       cl = mix(cl, mix(cl * 0.72, cl * 1.22 + 0.04, darkGround), tEdge * (1.0 - wetK) * 0.5 * (1.0 - roadA));
       cl = mix(cl, tc, tB * 0.92 * (1.0 - roadA));
-      cl = mix(cl, vec3(0.20, 0.40, 0.50) * (1.0 + 0.1 * flowNoise(p - normalize(-gb + 1e-6) * uTime * 0.6, normalize(-gb + 1e-6), vec2(0.25, 1.2), 1950.0) * pSharp), strA * 0.95 * (1.0 - roadA));
+      cl = mix(cl, vec3(0.20, 0.40, 0.50) * (1.0 + 0.1 * flowNoise(p - normalize(-gb + 1e-6) * uTime * 0.6, normalize(-gb + 1e-6), vec2(0.25, 1.2), 1950.0) * pSharp), strA * 0.95 * (1.0 - roadA) * (1.0 - lakeA)); // where a stream reaches a lake it simply joins the water
       vec3 rc = mix(vec3(0.66, 0.60, 0.49), vec3(0.58, 0.52, 0.42), sm(0.3, 1.0, Pt.r)) * (0.88 + 0.18 * clamp(lamN, 0.0, 1.2));
       float edge = roadA * (1.0 - sm(0.45, 0.9, Pt.r)) * pSharp; // a darker verge along each side
       rc = mix(rc, cl, 0.4); // the road takes on the ground's colour, like dust and wear
