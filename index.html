@@ -328,6 +328,7 @@
         <input id="labelText" type="text" placeholder="Name" value="Name" style="width:100%;box-sizing:border-box;margin:2px 0 10px;padding:7px 9px;border-radius:6px;border:1px solid var(--line,#3a3f46);background:#16191d;color:inherit;font-size:13px">
         <div class="seg full" id="labelStyle"><button data-ls="classic" class="on">Classic</button><button data-ls="region">Region</button><button data-ls="water">Water</button><button data-ls="plain">Plain</button></div>
         <div class="sl" data-tool="path" data-key="lsize"></div>
+        <div class="sl" data-tool="path" data-key="lglow"></div>
       </div>
       <div class="sl" data-tool="path" data-key="size" id="pathEr"></div>
       <p class="sub" style="margin-top:12px" id="pathHint">Roads are wide and pale. Tracks are thin and fade in and out. Streams stay exactly where you draw them, cut their own channel, and carry their water on into the rivers once the land is aged. Medallions and labels sit on top of the map, scale with it, and go into exports. Erase removes lines, medallions and labels.</p>
@@ -497,7 +498,7 @@ const D = new Float32Array(N); // ageing: how much the weather has changed each 
 const S = {
   land: { size: 45, strength: 60, feather: 70, coast: 50, lakes: 50, depth: 50, detail: 50 },
   sculpt: { size: 30, strength: 50, feather: 70, sh: 600 },
-  path: { size: 6, strength: 100, feather: 0, msize: 100, lsize: 12 },
+  path: { size: 6, strength: 100, feather: 0, msize: 100, lsize: 12, lglow: 50 },
   select: { lift: 0, rough: 50, jag: 0, ldepth: 50, fdens: 100 },
   height: { size: 45, strength: 60, feather: 70, rough: 50, tone: 10, dunes: 50 },
   lava: { size: 12, strength: 80, feather: 60 },
@@ -515,6 +516,7 @@ const SPEC = {
   detail: ["Coastline detail", 0, 100, "How finely broken every coastline is, across the whole map: smooth, clean shores at 0, finely jagged with tiny inlets and points at 100. Coast roughness still sets the bigger headlands and coves where you paint it"],
   msize: ["Size", 50, 250, "How big the medallion is"],
   lsize: ["Text size", 4, 48, "How big the label is, measured against the map, so it scales with zoom and exports"],
+  lglow: ["Glow", 0, 100, "The soft haze behind the lettering that keeps it readable on busy ground: 0 for none, 50 standard, 100 strongest"],
   lift: ["Height", -60, 120, "Make this range lower or higher: the percentage it changes by"],
   rough: ["Roughness", 0, 100, "How rugged this range is"],
   jag: ["Jagged", 0, 100, "Broken, spiky crests and spires, like Brokenback"],
@@ -850,7 +852,9 @@ function closePockets() {
       const i = pocketQ[qh++], x = i % W;
       if (x > 0) visit(i - 1); if (x < W - 1) visit(i + 1); if (i >= W) visit(i - W); if (i < N - W) visit(i + W);
     }
-    if (qt < 3000) for (let k = 0; k < qt; k++) Hc[pocketQ[k]] = 0.003;
+    // tiny holes left by the coast's grain are filled in, but water you deliberately painted as sea stays sea, however small
+    let painted = 0; for (let k = 0; k < qt; k++) if (L[pocketQ[k]] < 40) painted++;
+    if (qt < 3000 && painted < 25) for (let k = 0; k < qt; k++) Hc[pocketQ[k]] = 0.003;
   }
 }
 
@@ -2687,9 +2691,14 @@ function drawLabel(g, x, y, it, k) {
   const widths = chars.map(c => g.measureText(c).width), total = widths.reduce((a, b) => a + b, 0) + sp * Math.max(0, chars.length - 1);
   let cx = x - total / 2;
   // a soft glow behind the lettering (as on printed maps) calms whatever lies underneath: snow, sea ice, smoke or lava
-  g.save(); g.fillStyle = st.glow; g.shadowColor = st.glow; g.shadowBlur = px * 0.55; g.strokeStyle = st.glow; g.lineWidth = px * 0.3;
-  for (let pass = 0; pass < 2; pass++) { cx = x - total / 2; chars.forEach((c, i) => { g.strokeText(c, cx, y); cx += widths[i] + sp; }); }
-  g.restore();
+  const gk = (it.glow == null ? 50 : it.glow) / 50; // 1 is the standard glow
+  if (gk > 0.01) {
+    g.save(); g.shadowColor = st.glow; g.strokeStyle = st.glow; g.globalAlpha = Math.min(1, gk);
+    g.shadowBlur = px * (0.3 + 0.25 * gk); g.lineWidth = px * (0.18 + 0.12 * gk);
+    const passes = 2 + Math.round(Math.max(0, gk - 1) * 2);
+    for (let pass = 0; pass < passes; pass++) { cx = x - total / 2; chars.forEach((c, i) => { g.strokeText(c, cx, y); cx += widths[i] + sp; }); }
+    g.restore();
+  }
   g.strokeStyle = st.halo; g.lineWidth = Math.max(1, px * 0.14);
   for (let pass = 0; pass < 2; pass++) {
     cx = x - total / 2;
@@ -2740,7 +2749,7 @@ function syncItemPanel() {
   $("labelBox").style.display = isL ? "" : "none";
   $("medalBox").style.display = isM && !isL ? "" : "none";
   if (it) {
-    if (it.k === "label") { $("labelText").value = it.text; S.path.lsize = it.size; setLabelStyle(it.style, true); }
+    if (it.k === "label") { $("labelText").value = it.text; S.path.lsize = it.size; S.path.lglow = it.glow == null ? 50 : it.glow; setLabelStyle(it.style, true); }
     else S.path.msize = it.size;
     syncSliders();
   }
@@ -2749,7 +2758,7 @@ function syncItemPanel() {
 }
 function updateSelItem() {
   const it = items[selItem]; if (!it) return;
-  if (it.k === "label") { it.text = $("labelText").value || it.text; it.size = S.path.lsize; it.style = labelStyle; }
+  if (it.k === "label") { it.text = $("labelText").value || it.text; it.size = S.path.lsize; it.glow = S.path.lglow; it.style = labelStyle; }
   else it.size = S.path.msize;
   drawMarks();
 }
@@ -3210,7 +3219,7 @@ stage.addEventListener("pointerdown", e => {
     } else if (pathMode === "major" || pathMode === "minor" || pathMode === "label") {
       const n = itemHit(lastX, lastY);
       if (n >= 0) { selItem = n; dragItem = { dx: items[n].x - lastX, dy: items[n].y - lastY }; }
-      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: $("labelText").value.trim() || "Name", style: labelStyle, size: S.path.lsize }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
+      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: $("labelText").value.trim() || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       else { items.push({ k: "medal", kind: pathMode, x: lastX, y: lastY, size: S.path.msize }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       syncItemPanel(); drawMarks();
     }
@@ -3390,7 +3399,7 @@ document.querySelectorAll(".sl").forEach(el => {
   inp.oninput = () => { S[t][k] = +inp.value; show(); if (k === "tone" && view === "map" && !busy) renderMap(); };
   if (k === "lakes" || k === "detail") inp.onchange = () => { if (busy) return; compose(true); syncAged(false); render(); };
   if (t === "select") inp.onchange = () => applySelection(k);
-  if (k === "msize" || k === "lsize") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot(items[selItem].k === "label" ? "Edit label" : "Edit medallion"); }); }
+  if (k === "msize" || k === "lsize" || k === "lglow") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot(items[selItem].k === "label" ? "Edit label" : "Edit medallion"); }); }
   if (k === "dunes") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "drift") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "texture") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
