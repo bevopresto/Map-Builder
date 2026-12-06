@@ -854,7 +854,7 @@ function renderMapCPU(live) {
   const rel = +$("relief").value * 2.6;
   const lx = -0.50, ly = -0.50, lz = 0.707; // light from the upper left
   const c = [0, 0, 0], cl = [0, 0, 0];
-  const tone = S.height.tone / 100, sandCol = [0.16 + 0.64 * tone, 0.16 + 0.56 * tone, 0.17 + 0.35 * tone];
+  const tone = S.height.tone / 100, sandCol = [0.07 + 0.73 * tone, 0.068 + 0.652 * tone, 0.072 + 0.448 * tone];
   for (let y = 0; y < H; y++) {
     const ym = y > 0 ? -W : 0, yp = y < H - 1 ? W : 0;
     for (let x = 0; x < W; x++) {
@@ -1409,8 +1409,10 @@ const GL = (() => {
       float flr = 1.0 - sm(0.08, 0.28, slope);
       cl = mix(cl, mix(wallC, floorC, flr), gorgeD * 0.9);
     }
-    cl = mix(cl, vec3(0.50, 0.47, 0.43), sm(0.12, 0.30, slope) * coastK);
-    cl = mix(cl, vec3(0.36, 0.34, 0.33), sm(0.35, 0.65, slope) * coastK);
+    // (sand flattens the land, so where hills meet it the ground slopes down; that slope isn't bare rock)
+    float sandNear = 1.0 - sm(0.0, 0.45, A.a);
+    cl = mix(cl, vec3(0.50, 0.47, 0.43), sm(0.12, 0.30, slope) * coastK * sandNear);
+    cl = mix(cl, vec3(0.36, 0.34, 0.33), sm(0.35, 0.65, slope) * coastK * sandNear);
     cl = mix(cl, vec3(0.30, 0.28, 0.27), jagS * sm(0.15, 0.4, slope) * 0.55); // jagged crags: dark, bare rock
     // volcano cones are dark volcanic ground
     vec3 basalt = mix(vec3(0.13, 0.125, 0.12), vec3(0.21, 0.165, 0.14), sm(0.05, 0.6, d0 * 1.1 + (B.a - 0.5) * 0.8));
@@ -1428,17 +1430,29 @@ const GL = (() => {
     cl = mix(cl, vec3(0.94, 0.95, 0.97), snowW);
     // painted surfaces, each with a natural, wandering edge
     float edge = (B.a - 0.5) * 0.5 + d0 * 0.06 + c0 * 0.06;
-    cl = mix(cl, vec3(0.31, 0.44, 0.20), sm(0.1, 0.9, Cs.r + edge * min(1.0, Cs.r * 4.0)));
-    cl = mix(cl, vec3(0.50, 0.47, 0.43) * (0.92 + 0.16 * B.a), sm(0.1, 0.9, Cs.g + edge * min(1.0, Cs.g * 4.0)));
+    // along a sand edge, a painted surface often stops short of the sand, leaving a ring of bare ground between them.
+    // So at the edge, look back toward the land (away from the sand) and carry whatever surface is painted there up to the sand
+    vec4 CsS = Cs;
+    if (A.a > 0.00002 && A.a < 0.95){
+      vec2 gd = vec2(texture(tA, (p + vec2(1.5, 0.0)) / uMap).a - texture(tA, (p - vec2(1.5, 0.0)) / uMap).a,
+                     texture(tA, (p + vec2(0.0, 1.5)) / uMap).a - texture(tA, (p - vec2(0.0, 1.5)) / uMap).a);
+      if (dot(gd, gd) > 1e-14){
+        vec2 away = -normalize(gd);
+        vec4 far = max(texture(tC, (p + away * 12.0) / uMap), texture(tC, (p + away * 26.0) / uMap));
+        CsS = max(Cs, far * (1.0 - sm(0.55, 0.95, A.a)));
+      }
+    }
+    cl = mix(cl, vec3(0.31, 0.44, 0.20), sm(0.1, 0.9, CsS.r + edge * min(1.0, CsS.r * 4.0)));
+    cl = mix(cl, vec3(0.50, 0.47, 0.43) * (0.92 + 0.16 * B.a), sm(0.1, 0.9, CsS.g + edge * min(1.0, CsS.g * 4.0)));
     // basalt: near-black with fine rusty and ashen grain, so it reads as rock, not paint
     float grain = d0 * 1.1 + (B.a - 0.5) * 0.8;
     vec3 volc = mix(vec3(0.13, 0.125, 0.12), vec3(0.20, 0.16, 0.135), sm(0.05, 0.6, grain)) * (0.94 + 0.14 * sm(-0.4, 0.4, grain));
-    float vw = sm(0.1, 0.9, Cs.b + edge * min(1.0, Cs.b * 4.0));
+    float vw = sm(0.1, 0.9, CsS.b + edge * min(1.0, CsS.b * 4.0));
     cl = mix(cl, volc, vw);
     // once aged, moss creeps in from the edges of painted volcanic rock
     cl = mix(cl, vec3(0.42, 0.47, 0.32), uAged * vw * (1.0 - vw) * 3.2 * sm(-0.2, 0.3, d0 + (B.a - 0.5)));
-    cl = mix(cl, vec3(0.94, 0.95, 0.97), sm(0.1, 0.9, Cs.a + edge * min(1.0, Cs.a * 4.0)));
-    vec3 sand = vec3(0.16 + 0.64 * uTone, 0.16 + 0.56 * uTone, 0.17 + 0.35 * uTone);
+    cl = mix(cl, vec3(0.94, 0.95, 0.97), sm(0.1, 0.9, CsS.a + edge * min(1.0, CsS.a * 4.0)));
+    vec3 sand = vec3(0.07 + 0.73 * uTone, 0.068 + 0.652 * uTone, 0.072 + 0.448 * uTone);
     float sa = A.a + ((B.a - 0.5) * 0.4 + d0 * 0.04) * min(1.0, A.a * 4.0);
     cl = mix(cl, sand, sm(0.1, 0.9, sa));
     // micro texture colour: drier tussock tops, light and dark rock grains, rusty scoria, pale ripple crests, rock poking through snow
@@ -1493,7 +1507,7 @@ const GL = (() => {
       wat = max(wat * 0.85, wat * mix(1.0, braid(p, fdir, 0.6, 2.4, 230.0), f2)); // smaller channels across the big bars
       // thin out toward the bed's edge, so the outer bars are dry gravel
       wat *= sm(0.25, 0.7, brA);
-      vec3 sandC = vec3(0.16 + 0.64 * uTone, 0.16 + 0.56 * uTone, 0.17 + 0.35 * uTone);
+      vec3 sandC = vec3(0.07 + 0.73 * uTone, 0.068 + 0.652 * uTone, 0.072 + 0.448 * uTone);
       vec3 bed = mix(mix(sandC, vec3(0.38, 0.37, 0.35), 0.5), mix(sandC, vec3(0.52, 0.50, 0.47), 0.6), 0.5 + 0.5 * snoise(p / 1.8 + 260.0));
       vec3 milky = vec3(0.52, 0.64, 0.68) * (1.0 + 0.1 * flowNoise(p - fdir * uTime * 0.5, fdir, vec2(0.2, 1.0), 960.0) * f1);
       cl = mix(cl, mix(bed, milky, sm(0.35, 0.75, wat)), brA * sm(0.0, 0.2, brA));
@@ -1552,7 +1566,7 @@ const GL = (() => {
     vec3 cs = mix(vec3(0.33, 0.58, 0.56), vec3(0.12, 0.32, 0.40), 1.0 - exp(-dW / 0.016));
     cs = mix(cs, vec3(0.05, 0.15, 0.27), 1.0 - exp(-dW / 0.06));
     // the sand itself, suspended in the water: pale and milky, tinted by the beaches
-    vec3 sandW = mix(vec3(0.45, 0.62, 0.60), vec3(0.22 + 0.5 * uTone, 0.3 + 0.38 * uTone, 0.3 + 0.2 * uTone), 0.35);
+    vec3 sandW = mix(vec3(0.45, 0.62, 0.60), vec3(0.15 + 0.57 * uTone, 0.22 + 0.46 * uTone, 0.23 + 0.27 * uTone), 0.35);
     cs = mix(cs, sandW, sm(0.12, 0.8, cur) * 0.5 * sm(0.0, 0.004, d));
     if (uAged > 0.5) cs = mix(cs, vec3(0.45, 0.60, 0.53), sm(0.0, 0.004, A.b) * 0.7);
     // the sea floor shows through shallow water: its relief is lit and shaded, fading out as the water deepens
