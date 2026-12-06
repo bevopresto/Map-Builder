@@ -11,7 +11,7 @@ let updateReady = null;
 const isMac = process.platform === "darwin";
 const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
 let settings = { recent: [], lastFolder: null, bounds: null, maximized: true };
-let win = null, docState = { name: "Untitled map", dirty: false, path: null }, closingOK = false, pendingOpen = null, rendererReady = false;
+let splash = null, win = null, docState = { name: "Untitled map", dirty: false, path: null }, closingOK = false, pendingOpen = null, rendererReady = false;
 
 function loadSettings() { try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS(), "utf8")) }; } catch (e) {} }
 function saveSettings() { try { fs.writeFileSync(SETTINGS(), JSON.stringify(settings, null, 2)); } catch (e) {} }
@@ -86,6 +86,27 @@ function setTitle() {
   if (isMac) { win.setDocumentEdited(docState.dirty); if (docState.path) win.setRepresentedFilename(docState.path); }
 }
 
+// a small start-up card, so the first launch after an install or update (when Windows prepares the
+// map's graphics, about 15 seconds) never looks like a frozen blank window
+function showSplash() {
+  splash = new BrowserWindow({ width: 360, height: 240, frame: false, resizable: false, movable: true, show: false, skipTaskbar: false,
+    backgroundColor: "#181b1f", title: "Bev's Map Builder", webPreferences: { sandbox: true } });
+  const icon = "data:image/png;base64," + fs.readFileSync(path.join(__dirname, "assets", "icon.png")).toString("base64");
+  const html = `<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#181b1f;color:#e6e3dc;
+    font:13px system-ui,Segoe UI,sans-serif;-webkit-user-select:none;-webkit-app-region:drag;border:1px solid #2e333a;box-sizing:border-box;border-radius:10px">
+    <div style="text-align:center"><img src="${icon}" width="84" height="84"><div style="font-size:16px;font-weight:600;margin:12px 0 4px">Bev's Map Builder</div>
+    <div style="color:#959a9f">Getting the map ready…</div>
+    <div style="margin:14px auto 0;width:140px;height:3px;border-radius:2px;background:#2e333a;overflow:hidden"><div style="width:40%;height:100%;background:#d9a35b;border-radius:2px;animation:s 1.2s ease-in-out infinite"></div></div></div>
+    <style>@keyframes s{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}</style></body></html>`;
+  splash.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+  splash.once("ready-to-show", () => splash && splash.show());
+}
+function revealMain() {
+  if (!win || win.isVisible()) return;
+  if (settings.maximized) win.maximize(); else win.show();
+  if (splash) { splash.destroy(); splash = null; }
+}
+
 function createWindow() {
   const b = settings.bounds || {};
   win = new BrowserWindow({
@@ -93,8 +114,7 @@ function createWindow() {
     backgroundColor: "#121417", show: false, title: "Bev's Map Builder",
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
-  if (settings.maximized) win.maximize();
-  win.once("ready-to-show", () => win.show());
+  setTimeout(revealMain, 90000); // never stay hidden if something goes wrong while starting
   win.loadFile(path.join(__dirname, "app", "index.html"));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", e => e.preventDefault()); // dropping a file on the window must not replace the app
@@ -108,7 +128,7 @@ function createWindow() {
 }
 
 // ---- messages from the page ----
-ipcMain.on("ready", () => { rendererReady = true; if (pendingOpen) { send("open-path", pendingOpen); pendingOpen = null; } });
+ipcMain.on("ready", () => { rendererReady = true; revealMain(); if (pendingOpen) { send("open-path", pendingOpen); pendingOpen = null; } });
 ipcMain.on("doc-state", (e, s) => { docState = s; setTitle(); buildMenu(); });
 ipcMain.on("close-now", () => { closingOK = true; if (win) win.close(); });
 ipcMain.on("install-update", () => { closingOK = true; if (autoUpdater) autoUpdater.quitAndInstall(false, true); });
@@ -159,7 +179,7 @@ else {
   app.on("second-instance", (e, argv) => { const f = fileArg(argv); if (win) { if (win.isMinimized()) win.restore(); win.focus(); } if (f) openPath(f); });
   app.on("open-file", (e, p) => { e.preventDefault(); openPath(p); }); // Mac: double-clicked file
   app.whenReady().then(() => {
-    loadSettings(); buildMenu(); createWindow(); checkForUpdates();
+    loadSettings(); buildMenu(); showSplash(); createWindow(); checkForUpdates();
     const f = fileArg(process.argv); if (f) pendingOpen = f;
     app.on("activate", () => { if (!win) createWindow(); });
   });
