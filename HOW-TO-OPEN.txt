@@ -1,0 +1,7 @@
+Bev's Map Builder
+
+THE WINDOWS APP:
+  Built by GitHub, the same way as Concorde. Step-by-step instructions are in desktop\README.md.
+
+BROWSER VERSION:
+  index.html is the same app. Double-click it to open it in a browser.

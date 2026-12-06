@@ -1,0 +1,43 @@
+appId: com.bevopresto.mapbuilder
+productName: Bev's Map Builder
+copyright: Bevan Preston
+directories:
+  output: dist
+files:
+  - main.js
+  - preload.js
+  - app/**/*
+  - assets/**/*
+  - package.json
+asar: true
+fileAssociations:
+  - ext: bevmap
+    name: Bev's Map
+    description: Bev's Map Builder map
+    icon: assets/icon.ico
+    role: Editor
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/icon.ico
+  artifactName: MapBuilder-Setup-${version}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Bev's Map Builder
+  installerIcon: assets/icon.ico
+  uninstallerIcon: assets/icon.ico
+mac:
+  target: dmg
+  icon: assets/icon.png
+  category: public.app-category.graphics-design
+  identity: null
+publish:
+  provider: github
+  releaseType: release
