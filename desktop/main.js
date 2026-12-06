@@ -73,6 +73,9 @@ function buildMenu() {
     { label: "View", submenu: [{ role: "togglefullscreen" }, { type: "separator" }, { role: "reload", label: "Reload the app" }] },
     { label: "Help", submenu: [
       ...(updateReady ? [{ label: "Restart to update to version " + updateReady, click: () => send("update-install") }, { type: "separator" }] : []),
+      { label: "Check for updates…", enabled: !!autoUpdater && app.isPackaged && !updateReady, click: () => { manualCheck = true; autoUpdater.checkForUpdates().catch(() => {}); } },
+      { label: "Show update log", click: () => { if (fs.existsSync(LOG())) shell.showItemInFolder(LOG()); else dialog.showMessageBox(win, { type: "info", message: "No update log yet" }); } },
+      { type: "separator" },
       { label: "About Bev's Map Builder", click: () => dialog.showMessageBox(win, { type: "info", title: "Bev's Map Builder", message: "Bev's Map Builder", detail: "Version " + app.getVersion() + "\nElectron " + process.versions.electron + " · Chrome " + process.versions.chrome }) },
       { label: "Developer tools", accelerator: "CmdOrCtrl+Shift+I", click: () => win && win.webContents.toggleDevTools() }
     ] }
@@ -131,14 +134,29 @@ function createWindow() {
 ipcMain.on("ready", () => { rendererReady = true; revealMain(); if (pendingOpen) { send("open-path", pendingOpen); pendingOpen = null; } });
 ipcMain.on("doc-state", (e, s) => { docState = s; setTitle(); buildMenu(); });
 ipcMain.on("close-now", () => { closingOK = true; if (win) win.close(); });
-ipcMain.on("install-update", () => { closingOK = true; if (autoUpdater) autoUpdater.quitAndInstall(false, true); });
+ipcMain.on("install-update", () => { closingOK = true; ulog("info", "Restarting to install " + updateReady); if (autoUpdater) autoUpdater.quitAndInstall(false, true); });
 
-// new versions come from the app's GitHub releases, download quietly, and install on the next close (or Restart to update)
+// new versions come from the app's GitHub releases, download quietly, and install on the next close (or Restart to update).
+// Everything the updater does is written to updates.log in the app's settings folder, so a failed update can be traced
+const LOG = () => path.join(app.getPath("userData"), "updates.log");
+function ulog(level, ...a) {
+  const line = new Date().toISOString() + " [" + level + "] " + a.map(x => x instanceof Error ? (x.stack || x.message) : typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n";
+  try { const f = LOG(); if (fs.existsSync(f) && fs.statSync(f).size > 512 * 1024) fs.renameSync(f, f + ".old"); fs.appendFileSync(f, line); } catch (e) {}
+}
+let manualCheck = false;
 function checkForUpdates() {
   if (!autoUpdater || !app.isPackaged) return;
+  autoUpdater.logger = { info: (...a) => ulog("info", ...a), warn: (...a) => ulog("warn", ...a), error: (...a) => ulog("error", ...a), debug: () => {} };
   autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true;
+  ulog("info", "App " + app.getVersion() + " started; checking for updates");
+  autoUpdater.on("update-available", info => { send("update-status", "Downloading version " + info.version + " of the app…"); if (manualCheck) { manualCheck = false; dialog.showMessageBox(win, { type: "info", message: "Version " + info.version + " is available", detail: "It's downloading now. You'll be told when it's ready to install." }); } });
+  autoUpdater.on("update-not-available", () => { if (manualCheck) { manualCheck = false; dialog.showMessageBox(win, { type: "info", message: "You're up to date", detail: "Bev's Map Builder " + app.getVersion() + " is the newest version." }); } });
   autoUpdater.on("update-downloaded", info => { updateReady = info.version; buildMenu(); send("update-ready", info.version); });
-  autoUpdater.on("error", () => {});
+  autoUpdater.on("error", err => {
+    ulog("error", "Update failed:", err);
+    send("update-status", "The app couldn't update itself (" + String(err && err.message || err).split("\n")[0].slice(0, 120) + "). Help → Check for updates tries again.");
+    if (manualCheck) { manualCheck = false; dialog.showMessageBox(win, { type: "warning", message: "The update check didn't work", detail: String(err && err.message || err).split("\n")[0] + "\n\nDetails are in updates.log (Help → Show update log)." }); }
+  });
   autoUpdater.checkForUpdates().catch(() => {});
   setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 6 * 60 * 60 * 1000);
 }

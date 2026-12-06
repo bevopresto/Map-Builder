@@ -993,7 +993,7 @@ const GL = (() => {
   uniform float uDune;
   uniform sampler2D tI;   // r: sand and silt carried by the currents, g/b: current direction
   uniform sampler2D tG;   // r: burnt share, g: frosted share, b: smoothed land (ice surface, valley depth), a: sea ice
-  uniform vec4 uVol[16]; uniform int uVolN; // volcanoes: x, y, radius (grid points), state
+  uniform vec4 uVol[64]; uniform int uVolN; // smoking and erupting volcanoes: x, y, radius (grid points), state
   uniform vec4 uRect;     // map rectangle in target pixels: x, y (from top-left), w, h
   uniform vec2 uRes;      // target size in pixels
   uniform vec2 uMap;      // grid size
@@ -1442,13 +1442,14 @@ const GL = (() => {
     // along a sand edge, a painted surface often stops short of the sand, leaving a ring of bare ground between them.
     // So at the edge, look back toward the land (away from the sand) and carry whatever surface is painted there up to the sand
     vec4 CsS = Cs;
-    if (A.a > 0.00002 && A.a < 0.95){
+    if (A.a > 0.0 && A.a < 0.95){
       vec2 gd = vec2(texture(tA, (p + vec2(1.5, 0.0)) / uMap).a - texture(tA, (p - vec2(1.5, 0.0)) / uMap).a,
                      texture(tA, (p + vec2(0.0, 1.5)) / uMap).a - texture(tA, (p - vec2(0.0, 1.5)) / uMap).a);
       if (dot(gd, gd) > 1e-14){
         vec2 away = -normalize(gd);
         vec4 far = max(texture(tC, (p + away * 12.0) / uMap), texture(tC, (p + away * 26.0) / uMap));
-        CsS = max(Cs, far * (1.0 - sm(0.55, 0.95, A.a)));
+        // eases in as the sand gets near (no hard edge where the sand's reach ends), and never paints over natural snow
+        CsS = max(Cs, far * sm(0.0, 0.1, sqrt(A.a)) * (1.0 - sm(0.55, 0.95, A.a)) * (1.0 - snowW));
       }
     }
     cl = mix(cl, vec3(0.31, 0.44, 0.20), sm(0.1, 0.9, CsS.r + edge * min(1.0, CsS.r * 4.0)));
@@ -1723,11 +1724,12 @@ const GL = (() => {
     }
     // craters of active volcanoes hold a lava lake; smoke or ash drifts downwind
     vec2 wind = uWind.xy, perp = vec2(-wind.y, wind.x);
-    for (int k = 0; k < 16; k++){
+    for (int k = 0; k < 64; k++){
       if (k >= uVolN) break;
       vec4 v = uVol[k];
       if (v.w < 0.5) continue;
       vec2 q = p - v.xy; float crd = v.z * 0.17, dd = length(q);
+      if (dd > v.z * (v.w > 1.5 ? 5.5 : 3.2) * (0.55 + 0.9 * uWind.z) * 3.2 + v.z) continue; // beyond where its plume has faded away
       // the pit's inner wall falls into shadow, deepest on the side facing the light
       float pit = v.z * 0.21;
       if (dd < pit * 1.1){
@@ -1921,8 +1923,9 @@ const GL = (() => {
     gl.uniform1f(U.uAged, aged ? 1 : 0);
     gl.uniform1f(U.uLive, live ? 1 : 0);
     gl.uniform1f(U.uPx, px);
-    const vv = new Float32Array(64); const nv = Math.min(16, volcanoes.length);
-    for (let k = 0; k < nv; k++) { const v = volcanoes[k]; vv.set([v.x + 0.5, v.y + 0.5, v.r, v.state], k * 4); }
+    // only smoking and erupting volcanoes need drawing here (quiet ones are just land), up to 64 of them
+    const vv = new Float32Array(256); let nv = 0;
+    for (const v of volcanoes) { if (v.state > 0 && nv < 64) { vv.set([v.x + 0.5, v.y + 0.5, v.r, v.state], nv * 4); nv++; } }
     gl.uniform4fv(uVolLoc, vv); gl.uniform1i(U.uVolN, nv);
     const sv = new Float32Array(96); const ns = Math.min(24, steamSrc.length);
     for (let k = 0; k < ns; k++) sv.set(steamSrc[k], k * 4);
@@ -3733,7 +3736,7 @@ function newMap() {
 if (DESK) {
   document.documentElement.classList.add("desk");
   DESK.onMenu(async (cmd, arg) => {
-    if (!$("modal").hidden && cmd !== "close-request" && cmd !== "update-ready") return;
+    if (!$("modal").hidden && cmd !== "close-request" && cmd !== "update-ready" && cmd !== "update-status") return;
     switch (cmd) {
       case "new": if (await okToLeave("starting a new map")) newMap(); break;
       case "open": $("openBtn").onclick(); break;
@@ -3746,6 +3749,7 @@ if (DESK) {
       case "redo": doRedo(); break;
       case "close-request": if (await okToLeave("closing")) DESK.closeNow(); break;
       case "update-ready": setStatus("Version " + arg + " of the app is ready. It installs when you close the app, or choose Help → Restart to update."); break;
+      case "update-status": setStatus(arg); break;
       case "update-install": if (await okToLeave("updating")) DESK.installUpdate(); break;
     }
   });
