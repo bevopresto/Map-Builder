@@ -31,6 +31,14 @@
   button.primary{background:var(--accent);color:#1b1408;border-color:var(--accent);font-weight:600}
   button.primary.stale{box-shadow:0 0 0 3px rgba(217,163,91,.28)}
   .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px}
+  .pickrow{display:flex;gap:10px;margin:8px 0 6px}
+  .pickrow[hidden]{display:none}
+  .pickrow label{flex:1;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 4px 4px 9px}
+  .pickrow input[type=color]{width:34px;height:24px;border:0;padding:0;background:none;cursor:pointer}
+  .rgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:8px 0}
+  .rgrid button{padding:4px;display:grid;place-items:center}
+  .rgrid button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .rgrid canvas{width:100%;height:20px}
   .mgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:12px}
   .mgrid button{padding:3px;display:grid;place-items:center;aspect-ratio:1;min-width:0}
   .mgrid button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
@@ -347,8 +355,21 @@
         <div class="seg full" id="labelStyle"><button data-ls="classic" class="on">Classic</button><button data-ls="region">Region</button><button data-ls="water">Water</button><button data-ls="plain">Plain</button><button data-ls="chancery" style="font-family:'Map Chancery';font-size:15px">Chancery</button><button data-ls="oldprint" style="font-family:'Map Old Print';font-size:16px">Old print</button><button data-ls="brush" style="font-family:'Map Brush';font-size:15px">Brush</button><button data-ls="carved" style="font-family:'Map Carved';font-size:13px">Carved</button></div>
         <label class="lbl">Align</label>
         <div class="seg full" id="labelAlign"><button data-la="left">Left</button><button data-la="center" class="on">Centre</button><button data-la="right">Right</button></div>
+        <div class="seg full" id="labelBold" style="margin-top:8px"><button data-v="0" class="on">Regular</button><button data-v="1" style="font-weight:800">Bold</button></div>
         <div class="sl" data-tool="path" data-key="lsize"></div>
+        <label class="lbl">Colour</label>
+        <div class="seg full" id="labelInk"><button data-v="style" class="on" title="The style's own colours">Style</button><button data-v="auto" title="Dark or light lettering, picked for what's underneath">Auto</button><button data-v="custom" title="Your own colours">Custom</button></div>
+        <div class="pickrow" id="inkPick" hidden><label>Lettering <input type="color" id="labelFill" value="#22170c"></label><label>Edge <input type="color" id="labelEdge" value="#f4ecd6"></label></div>
         <div class="sl" data-tool="path" data-key="lglow"></div>
+        <div class="sl" data-tool="path" data-key="lcalm"></div>
+        <div class="sl" data-tool="path" data-key="lshadow"></div>
+        <label class="lbl">Lines</label>
+        <div class="seg full" id="labelLinesSeg"><button data-v="none" class="on">None</button><button data-v="above">Above</button><button data-v="below">Below</button><button data-v="both">Both</button></div>
+        <div id="lineOpts" hidden>
+          <div class="rgrid" id="lineStyleGrid"></div>
+          <div class="seg full" id="lineColSeg"><button data-v="match" class="on">Match lettering</button><button data-v="custom">Own colour</button></div>
+          <div class="pickrow" id="linePick" hidden><label>Line colour <input type="color" id="lineColor" value="#8a6a3a"></label></div>
+        </div>
       </div>
       <div class="sl" data-tool="path" data-key="size" id="pathEr"></div>
       <p class="sub" style="margin-top:12px" id="pathHint">Roads are wide and pale. Tracks are thin and fade in and out. Streams stay exactly where you draw them, cut their own channel, and carry their water on into the rivers once the land is aged. Medallions and labels sit on top of the map, scale with it, and go into exports. Erase removes lines, medallions and labels.</p>
@@ -523,7 +544,7 @@ const D = new Float32Array(N); // ageing: how much the weather has changed each 
 const S = {
   land: { size: 45, strength: 60, feather: 70, coast: 50, lakes: 50, depth: 50, detail: 50 },
   sculpt: { size: 30, strength: 50, feather: 70, sh: 600 },
-  path: { size: 6, strength: 100, feather: 0, msize: 100, lsize: 12, lglow: 50 },
+  path: { size: 6, strength: 100, feather: 0, msize: 100, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0 },
   select: { lift: 0, rough: 50, jag: 0, ldepth: 50, fdens: 100 },
   height: { size: 45, strength: 60, feather: 70, rough: 50, tone: 10, dunes: 50 },
   lava: { size: 12, strength: 80, feather: 60 },
@@ -542,6 +563,8 @@ const SPEC = {
   msize: ["Size", 50, 250, "How big the medallion is"],
   lsize: ["Text size", 4, 48, "How big the label is, measured against the map, so it scales with zoom and exports"],
   lglow: ["Glow", 0, 100, "The soft haze behind the lettering that keeps it readable on busy ground: 0 for none, 50 standard, 100 strongest"],
+  lcalm: ["Calm", 0, 100, "Quietens the land right behind the lettering: flattens the shading, shadows and fine texture, and softens the contrast"],
+  lshadow: ["Shadow", 0, 100, "A crisp shadow cast away from the sun, as if the lettering floats just above the land"],
   lift: ["Height", -60, 120, "Make this range lower or higher: the percentage it changes by"],
   rough: ["Roughness", 0, 100, "How rugged this range is"],
   jag: ["Jagged", 0, 100, "Broken, spiky crests and spires, like Brokenback"],
@@ -1409,7 +1432,7 @@ const GL = (() => {
       vec4 W4 = vec4(wGrass, wRock, wVolc, wSand);
       vec2 pm = p / uWorld;
       float m0 = microH(pm, W4, wSnow), mx = microH(pm + vec2(e, 0.0) / uWorld, W4, wSnow), my = microH(pm + vec2(0.0, e) / uWorld, W4, wSnow);
-      float mamp = 0.0005 * mtx;
+      float mamp = 0.0005 * mtx * (1.0 - texture(tJ, st).z); // no fine texture under a calmed label
       h += mamp * m0; g += mamp * vec2(mx - m0, my - m0) / e; microV = m0;
     }
     vec2 gs = g * uRel;
@@ -1429,6 +1452,8 @@ const GL = (() => {
       }
       castSh = sm(0.0, 1.0, occ) * (0.45 + 0.45 * uShadow);
     }
+    float calmA = texture(tJ, st).z, calmT = texture(tJ, st).w; // labels calm the land behind their lettering
+    castSh *= 1.0 - calmA * 0.85;
     // land colour
     vec3 cl = vec3(0.35, 0.41, 0.24);
     float hl = max(h, 0.0001), slope = 1.0 - inv;
@@ -1595,6 +1620,7 @@ const GL = (() => {
     shL *= 1.0 - sm(0.012, 0.055, Gg.b - hb) * 0.75 * (1.0 - lakeA);
     // over lava, stretch the shading a little more, since dark rock hides relief
     float lvS = lr * (1.0 - lakeA);
+    shL = mix(shL, 0.92 + 0.06 * clamp(lamN, 0.0, 1.0), min(1.0, calmA * 1.1)); // under a calmed label: the relief shading flattened, valleys and crevices included
     cl *= mix(shL, pow(max(shL, 0.0), 1.35) * 1.05, lvS);
     float rip = snoise(p / 0.7 + vec2(uTime * 0.15, uTime * 0.08) + 970.0) * clamp((1.2 / uPx - 1.0), 0.0, 1.0);
     cl = mix(cl, lake * (0.96 + 0.06 * lam + 0.035 * rip), lakeA);
@@ -1834,6 +1860,13 @@ const GL = (() => {
         col *= mix(vec3(1.0), mix(cool, warm, sm(0.15, 0.85, litK)), golden);
       }
     }
+    if (calmA > 0.001){ // lower the contrast and shift the tone toward the lettering's edge colour
+      // squeeze the brightness range toward one even tone (light behind dark lettering, dark behind light), keeping a hint of the land's colour
+      float L = dot(col, vec3(0.3, 0.59, 0.11)), Lt = calmT > 0.5 ? 0.72 : 0.2, Lq = mix(L, Lt, 0.8);
+      vec3 hue = col / max(L, 0.06);
+      vec3 quiet = mix(vec3(Lq), clamp(hue * Lq, 0.0, 1.0), 0.45) * (calmT > 0.5 ? vec3(1.0, 0.98, 0.93) : vec3(1.0));
+      col = mix(col, quiet, calmA * 0.9);
+    }
     if (uCloud > 0.001){
       float cf = cloudField(p), cover = mix(0.86, 0.5, uCloud);
       // the shadow falls away from the sun; the cloud itself sits a little toward it
@@ -2026,7 +2059,11 @@ const GL = (() => {
     else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PW, PH, gl.RGBA, gl.UNSIGNED_BYTE, pathCan);
     gl.generateMipmap(gl.TEXTURE_2D);
   }
-  return { canvas: cv, upload, uploadPaths, draw, exportCanvas, maxSize: gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) };
+  function uploadCalm(m, t) {
+    for (let i = 0, j = 0; i < N; i++, j += 4) { pj[j + 2] = m[i]; pj[j + 3] = t[i]; }
+    gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, tJ); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.FLOAT, pj);
+  }
+  return { canvas: cv, upload, uploadPaths, uploadCalm, draw, exportCanvas, maxSize: gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) };
 })();
 function liveParts() {
   if (tool === "climate") return climMode === "ice" ? { c: 1, g: 1 } : { c: 1 };
@@ -2746,38 +2783,146 @@ function drawMedal(g, x, y, r, look) {
   g.restore();
 }
 const labelLines = it => String(it.text).split("\n").map(t => t.trim()).filter((t, i, a) => t || a.length === 1).slice(0, 2);
-function drawLabel(g, x, y, it, k) {
+const LABEL_DEFAULT = { bold: false, ink: "style", fill: "#22170c", edge: "#f4ecd6", calm: 0, shadow: 0, lines: "none", lineStyle: "diamond", lineColor: "" };
+const labelOpt = it => ({ ...LABEL_DEFAULT, ...it });
+const hexRgb = h => { const n = parseInt(String(h).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const rgba = (h, a) => { const c = hexRgb(h); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
+const lumOf = h => { const c = hexRgb(h); return (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) / 255; };
+// the colours a label is drawn in: its style's own, picked automatically for what's underneath, or the user's own
+function labelInk(it) {
+  const st = LABEL_STYLES[it.style] || LABEL_STYLES.classic, o = labelOpt(it);
+  if (o.ink === "custom") return { fill: o.fill, halo: rgba(o.edge, 0.88), glow: rgba(o.edge, 0.78), dark: lumOf(o.fill) < 0.5 };
+  if (o.ink === "auto") return it.autoLight ? { fill: "#f6f0e2", halo: "rgba(20,15,10,0.74)", glow: "rgba(18,14,10,0.76)", dark: false } : { fill: "#22170c", halo: "rgba(246,238,218,0.92)", glow: "rgba(244,236,214,0.82)", dark: true };
+  return { fill: st.fill, halo: st.halo, glow: st.glow, dark: !/^rgba?\(2[0-9]{2}|^#[d-f]/i.test(st.fill) };
+}
+// lays out a label's lines; sizes are in the drawing's pixels
+function labelLayout(g, it, k) {
   const st = LABEL_STYLES[it.style] || LABEL_STYLES.classic, px = it.size * k * (st.scale || 1);
-  g.save();
   g.font = `${st.italic ? "italic " : ""}${st.weight} ${px}px ${st.font}`;
-  g.textBaseline = "middle"; g.lineJoin = "round";
   const sp = st.spacing * px, lh = px * 1.12;
-  // lay out each line (joined scripts as whole words, others letter by letter for their spacing)
   const lines = labelLines(it).map(t => {
     const txt = st.caps ? t.toUpperCase() : t, chars = st.whole ? [txt] : [...txt];
     const widths = chars.map(c => g.measureText(c).width), w = widths.reduce((a, b) => a + b, 0) + sp * Math.max(0, chars.length - 1);
     return { chars, widths, w };
   });
-  const bw = Math.max(...lines.map(l => l.w)), al = it.align || "center", ops = [];
+  return { st, px, sp, lh, lines, bw: Math.max(...lines.map(l => l.w)) };
+}
+// ornamental rules above or below a label
+const LINE_STYLES = ["plain", "dots", "diamond", "star", "knot", "arrows", "leaves", "double"];
+function drawRule(g, kind, cx, y, w, u, col, edge) {
+  const x0 = cx - w / 2, x1 = cx + w / 2;
+  const seg = (a, b) => { g.moveTo(a, y); g.lineTo(b, y); };
+  const dot = (x, r) => { g.moveTo(x + r, y); g.arc(x, y, r, 0, 6.2832); };
+  const dia = (x, r) => { g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); };
+  const paint = (strokePath, fillPath) => {
+    for (const pass of [0, 1]) {
+      g.strokeStyle = pass ? col : edge; g.fillStyle = pass ? col : edge; g.lineWidth = pass ? u * 0.55 : u * 1.5;
+      g.beginPath(); strokePath(); g.stroke();
+      if (fillPath) { g.beginPath(); fillPath(); if (!pass) { g.lineWidth = u * 0.95; g.stroke(); } g.fill(); }
+    }
+  };
+  const gap = kind === "plain" || kind === "double" ? 0 : u * 4.2;
+  if (kind === "plain") paint(() => seg(x0, x1), () => { dot(x0, u * 0.9); dot(x1, u * 0.9); });
+  else if (kind === "dots") paint(() => { seg(x0, cx - gap); seg(cx + gap, x1); }, () => { dot(cx, u * 1.5); dot(cx - gap + u * 1.4, u * 0.7); dot(cx + gap - u * 1.4, u * 0.7); dot(x0, u * 0.9); dot(x1, u * 0.9); });
+  else if (kind === "diamond") paint(() => { seg(x0, cx - gap); seg(cx + gap, x1); }, () => { dia(cx, u * 2.4); dia(cx - gap + u * 1.2, u * 1.0); dia(cx + gap - u * 1.2, u * 1.0); dia(x0, u * 1.1); dia(x1, u * 1.1); });
+  else if (kind === "star") paint(() => { seg(x0, cx - gap); seg(cx + gap, x1); }, () => {
+    for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, r = k % 2 ? u * 1.1 : u * 2.8; k ? g.lineTo(cx + Math.cos(a) * r, y + Math.sin(a) * r) : g.moveTo(cx + r, y); } g.closePath();
+    dot(x0, u * 0.9); dot(x1, u * 0.9); });
+  else if (kind === "knot") paint(() => { seg(x0, cx - gap); seg(cx + gap, x1);
+    g.moveTo(cx, y); g.bezierCurveTo(cx + u * 1.5, y - u * 2.4, cx + u * 3.8, y - u * 2.4, cx + u * 3.8, y); g.bezierCurveTo(cx + u * 3.8, y + u * 2.4, cx + u * 1.5, y + u * 2.4, cx, y);
+    g.bezierCurveTo(cx - u * 1.5, y - u * 2.4, cx - u * 3.8, y - u * 2.4, cx - u * 3.8, y); g.bezierCurveTo(cx - u * 3.8, y + u * 2.4, cx - u * 1.5, y + u * 2.4, cx, y); }, () => { dot(x0, u * 0.9); dot(x1, u * 0.9); });
+  else if (kind === "arrows") paint(() => { seg(x0, cx - gap); seg(cx + gap, x1); }, () => {
+    for (const s of [-1, 1]) { for (let k = 0; k < 3; k++) { const ax = cx + s * (gap + u * 1.6 + k * u * 2.2); g.moveTo(ax + s * u * 1.6, y); g.lineTo(ax, y - u * 1.3); g.lineTo(ax, y + u * 1.3); g.closePath(); } const e = s < 0 ? x0 : x1; g.moveTo(e, y); g.lineTo(e - s * u * 1.8, y - u * 1.1); g.lineTo(e - s * u * 1.8, y + u * 1.1); g.closePath(); }
+    dia(cx, u * 1.8); });
+  else if (kind === "leaves") paint(() => { seg(x0, cx - gap); seg(cx + gap, x1); }, () => {
+    const n = Math.max(2, Math.floor((w / 2 - gap) / (u * 3.4)));
+    for (const s of [-1, 1]) for (let k = 0; k < n; k++) { const lx = cx + s * (gap + u * 1.6 + k * u * 3.4); for (const v of [-1, 1]) { g.moveTo(lx, y); g.quadraticCurveTo(lx + s * u * 0.4, y + v * u * 1.6, lx + s * u * 1.9, y + v * u * 1.3); g.quadraticCurveTo(lx + s * u * 1.2, y + v * u * 0.3, lx, y); } }
+    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.moveTo(cx, y); g.quadraticCurveTo(cx + Math.cos(a - 0.5) * u * 2.2, y + Math.sin(a - 0.5) * u * 2.2, cx + Math.cos(a) * u * 2.8, y + Math.sin(a) * u * 2.8); g.quadraticCurveTo(cx + Math.cos(a + 0.5) * u * 2.2, y + Math.sin(a + 0.5) * u * 2.2, cx, y); } });
+  else if (kind === "double") paint(() => { g.moveTo(x0, y - u * 0.9); g.lineTo(cx - u * 2.6, y - u * 0.9); g.moveTo(cx + u * 2.6, y - u * 0.9); g.lineTo(x1, y - u * 0.9); g.moveTo(x0 + u * 3, y + u * 0.9); g.lineTo(cx - u * 2.6, y + u * 0.9); g.moveTo(cx + u * 2.6, y + u * 0.9); g.lineTo(x1 - u * 3, y + u * 0.9); }, () => { dia(cx, u * 2.1); g.rect(x0 - u * 0.8, y - u * 1.7, u * 1.6, u * 1.6); g.rect(x1 - u * 0.8, y - u * 1.7, u * 1.6, u * 1.6); });
+}
+function drawLabel(g, x, y, it, k) {
+  const o = labelOpt(it), ink = labelInk(it);
+  g.save();
+  const { st, px, sp, lh, lines, bw } = labelLayout(g, it, k);
+  g.textBaseline = "middle"; g.lineJoin = "round";
+  const al = it.align || "center", ops = [];
   lines.forEach((l, n) => {
     const ly = y + (n - (lines.length - 1) / 2) * lh;
     let cx = al === "left" ? x - bw / 2 : al === "right" ? x + bw / 2 - l.w : x - l.w / 2;
     l.chars.forEach((c, i) => { ops.push([c, cx, ly]); cx += l.widths[i] + sp; });
   });
+  const top = y - (lines.length - 1) / 2 * lh - px * 0.5, bot = y + (lines.length - 1) / 2 * lh + px * 0.5;
+  const rules = [];
+  if (o.lines === "above" || o.lines === "both") rules.push(top - px * 0.32);
+  if (o.lines === "below" || o.lines === "both") rules.push(bot + px * 0.32);
+  const ruleW = Math.max(bw * 1.12, px * 4), u = px * 0.095, ruleCol = o.lineColor || ink.fill;
+  // a crisp shadow cast away from the map's sun, as if the lettering floats just above the land
+  if (o.shadow > 0) {
+    const sk = o.shadow / 50, az = sun.az * Math.PI / 180, len = px * 0.05 * sk * (1 + Math.max(0, 50 - sun.alt) / 40);
+    g.save(); g.fillStyle = `rgba(0,0,0,${Math.min(0.8, 0.45 * sk)})`; g.shadowColor = g.fillStyle; g.shadowBlur = px * 0.04 * sk;
+    const dx = -Math.sin(az) * len, dy = Math.cos(az) * len;
+    for (const [c, cx, cy] of ops) g.fillText(c, cx + dx, cy + dy);
+    if (o.bold) { g.strokeStyle = g.fillStyle; g.lineWidth = px * 0.045; for (const [c, cx, cy] of ops) g.strokeText(c, cx + dx, cy + dy); }
+    g.restore();
+  }
   // a soft glow behind the lettering (as on printed maps) calms whatever lies underneath: snow, sea ice, smoke or lava
   const gk = (it.glow == null ? 50 : it.glow) / 50; // 1 is the standard glow
   if (gk > 0.01) {
-    g.save(); g.shadowColor = st.glow; g.strokeStyle = st.glow; g.globalAlpha = Math.min(1, gk);
-    g.shadowBlur = px * (0.3 + 0.25 * gk); g.lineWidth = px * (0.18 + 0.12 * gk);
+    g.save(); g.shadowColor = ink.glow; g.strokeStyle = ink.glow; g.globalAlpha = Math.min(1, gk);
+    g.shadowBlur = px * (0.3 + 0.25 * gk); g.lineWidth = px * (0.18 + 0.12 * gk) + (o.bold ? px * 0.045 : 0);
     const passes = 2 + Math.round(Math.max(0, gk - 1) * 2);
     for (let pass = 0; pass < passes; pass++) for (const [c, cx, cy] of ops) g.strokeText(c, cx, cy);
     g.restore();
   }
-  g.strokeStyle = st.halo; g.lineWidth = Math.max(1, px * 0.14);
+  g.strokeStyle = ink.halo; g.lineWidth = Math.max(1, px * 0.14) + (o.bold ? px * 0.045 : 0);
   for (const [c, cx, cy] of ops) g.strokeText(c, cx, cy);
-  g.fillStyle = st.fill; for (const [c, cx, cy] of ops) g.fillText(c, cx, cy);
+  g.fillStyle = ink.fill; for (const [c, cx, cy] of ops) g.fillText(c, cx, cy);
+  if (o.bold) { g.strokeStyle = ink.fill; g.lineWidth = px * 0.045; for (const [c, cx, cy] of ops) g.strokeText(c, cx, cy); } // heavier strokes, for any font
+  for (const ry of rules) drawRule(g, o.lineStyle, x, ry, ruleW, u, ruleCol, ink.halo);
   g.restore();
-  return [bw, px, lines.length, lh];
+  return [Math.max(bw, rules.length ? ruleW : 0), px, lines.length, lh, rules.length ? px * 0.55 : 0];
+}
+// ---- calm patches: the land behind a label is quietened by the renderer ----
+const calmM = new Float32Array(N), calmT = new Float32Array(N);
+let calmSig = "";
+function syncCalm(force) {
+  if (!GL) return;
+  const mc = document.createElement("canvas").getContext("2d");
+  const list = items.filter(it => it.k === "label" && labelOpt(it).calm > 0);
+  const sig = JSON.stringify(list.map(it => [it.x, it.y, it.text, it.style, it.size, it.calm, it.ink, it.fill, it.autoLight, it.align, it.lines, it.bold]));
+  if (sig === calmSig && !force) return false;
+  calmSig = sig; calmM.fill(0); calmT.fill(0.5);
+  for (const it of list) {
+    const { px, lh, lines, bw } = labelLayout(mc, it, 1), a = labelOpt(it).calm / 100, tone = labelInk(it).dark ? 1 : 0;
+    const hw = bw / 2 + px * 0.45, hh = (lines.length - 1) * lh / 2 + px * 0.6 + (labelOpt(it).lines !== "none" ? px * 0.55 : 0), fe = Math.max(4, px * 1.5);
+    const xa = Math.max(0, Math.floor(it.x - hw - fe)), xb = Math.min(W - 1, Math.ceil(it.x + hw + fe)), ya = Math.max(0, Math.floor(it.y - hh - fe)), yb = Math.min(H - 1, Math.ceil(it.y + hh + fe));
+    for (let yy = ya; yy <= yb; yy++) for (let xx = xa; xx <= xb; xx++) {
+      const dx = Math.max(0, Math.abs(xx - it.x) - hw), dy = Math.max(0, Math.abs(yy - it.y) - hh), d = Math.hypot(dx, dy) / fe;
+      if (d >= 1) continue;
+      const v = a * (1 - d * d * (3 - 2 * d)), i = yy * W + xx;
+      if (v > calmM[i]) { calmM[i] = v; calmT[i] = tone; }
+    }
+  }
+  GL.uploadCalm(calmM, calmT); return true;
+}
+// Auto lettering: look at the finished map in a ring just around the label (outside its calmed patch) and choose light or dark
+function syncAutoInk() {
+  if (!GL || view !== "map") return false;
+  const autos = items.filter(it => it.k === "label" && labelOpt(it).ink === "auto"); if (!autos.length) return false;
+  const cv = GL.canvas, cr = cv.getBoundingClientRect(), r = stage.getBoundingClientRect(), k = r.width / W, sx = cv.width / cr.width;
+  const tmp = syncAutoInk.c || (syncAutoInk.c = document.createElement("canvas")); tmp.width = tmp.height = 24; const tg = tmp.getContext("2d", { willReadFrequently: true });
+  const mc = document.createElement("canvas").getContext("2d"); let changed = false;
+  for (const it of autos) {
+    const { px, lh, lines, bw } = labelLayout(mc, it, 1), hw = bw / 2 + px * 1.4, hh = (lines.length - 1) * lh / 2 + px * 1.6;
+    const X = (r.left - cr.left + (it.x - hw) * k) * sx, Y = (r.top - cr.top + (it.y - hh) * k) * sx, Wd = hw * 2 * k * sx, Hd = hh * 2 * k * sx;
+    if (X < 0 || Y < 0 || X + Wd > cv.width || Y + Hd > cv.height || Wd < 4) continue; // off screen: keep the last choice
+    tg.clearRect(0, 0, 24, 24); tg.drawImage(cv, X, Y, Wd, Hd, 0, 0, 24, 24);
+    const d = tg.getImageData(0, 0, 24, 24).data; let s = 0, n = 0;
+    for (let yy = 0; yy < 24; yy++) for (let xx = 0; xx < 24; xx++) { if (xx > 3 && xx < 20 && yy > 4 && yy < 19) continue; const o = (yy * 24 + xx) * 4; s += 0.3 * d[o] + 0.59 * d[o + 1] + 0.11 * d[o + 2]; n++; }
+    const L = s / n / 255, want = it.autoLight ? L < 0.56 : L < 0.44; // a little hysteresis, so it doesn't flicker
+    if (want !== !!it.autoLight) { it.autoLight = want; changed = true; }
+  }
+  return changed;
 }
 const MEDAL_R = { major: 8, minor: 4.6 };
 function itemHit(gx, gy) {
@@ -2800,7 +2945,7 @@ function drawItems(g, k, ox, oy, showSel) {
     const x = ox + it.x * k, y = oy + it.y * k;
     if (it.k === "medal") drawMedal(g, x, y, MEDAL_R[it.kind] * it.size / 100 * k, medalLook(it));
     else {
-      const [w, px, nl, lh] = drawLabel(g, x, y, it, k), hh = px * 0.65 + (nl - 1) * lh / 2;
+      const [w, px, nl, lh, ex] = drawLabel(g, x, y, it, k), hh = px * 0.65 + (nl - 1) * lh / 2 + ex;
       if (showSel && n === selItem) { g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.strokeRect(x - w / 2 - 4, y - hh, w + 8, hh * 2); g.restore(); }
     }
     if (showSel && n === selItem && it.k === "medal") { const r = MEDAL_R[it.kind] * it.size / 100 * k + 4; g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.stroke(); g.restore(); }
@@ -2812,6 +2957,7 @@ function drawMarks() {
   const cw = Math.round(main.width * dpr), ch = Math.round(main.height * dpr);
   if (mc.width !== cw || mc.height !== ch) { mc.width = cw; mc.height = ch; }
   const g = mc.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
+  if (GL && view === "map") { syncAutoInk(); if (syncCalm()) GL.draw(); }
   if (!items.length) return;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawItems(g, r.width / W, r.left - main.left, r.top - main.top, tool === "path");
@@ -2821,11 +2967,12 @@ function syncItemPanel() {
   $("labelBox").style.display = isL ? "" : "none";
   $("medalBox").style.display = isM && !isL ? "" : "none";
   if (it) {
-    if (it.k === "label") { $("labelText").value = it.text; S.path.lsize = it.size; S.path.lglow = it.glow == null ? 50 : it.glow; setLabelStyle(it.style, true); setLabelAlign(it.align || "center", true); }
+    if (it.k === "label") { const o = labelOpt(it); $("labelText").value = it.text; S.path.lsize = it.size; S.path.lglow = it.glow == null ? 50 : it.glow; S.path.lcalm = o.calm; S.path.lshadow = o.shadow; for (const key in labelOpts) labelOpts[key] = o[key]; setLabelStyle(it.style, true); setLabelAlign(it.align || "center", true); }
     else S.path.msize = it.size;
     syncSliders();
   }
   if (isM && !isL) syncMedalUI();
+  if (isL) syncLabelOptsUI();
   $("itemHint").textContent = it ? "Editing the selected " + (it.k === "label" ? "label" : "medallion") + ". Drag it to move it, or press Delete to remove it." :
     pathMode === "label" ? "Type the name, choose a style, then click the map to place it." : pathMode === "major" || pathMode === "minor" ? "Click the map to place a medallion." : "";
 }
@@ -2869,12 +3016,34 @@ function syncMedalUI(keepPicker) {
 }
 function updateSelItem() {
   const it = items[selItem]; if (!it) return;
-  if (it.k === "label") { it.text = cleanLabelText($("labelText").value) || it.text; it.size = S.path.lsize; it.glow = S.path.lglow; it.style = labelStyle; it.align = labelAlign; }
+  if (it.k === "label") { it.text = cleanLabelText($("labelText").value) || it.text; it.size = S.path.lsize; it.glow = S.path.lglow; it.calm = S.path.lcalm; it.shadow = S.path.lshadow; it.style = labelStyle; it.align = labelAlign; Object.assign(it, labelOpts); }
   else it.size = S.path.msize;
   drawMarks();
 }
 let labelStyle = "classic", labelAlign = "center";
 const cleanLabelText = v => v.split("\n").slice(0, 2).join("\n").replace(/^\s+|\s+$/g, ""); // two lines at most
+// the rest of a label's look: weight, colours and ornamental lines (also the settings for the next new label)
+const labelOpts = { bold: false, ink: "style", fill: "#22170c", edge: "#f4ecd6", lines: "none", lineStyle: "diamond", lineColor: "" };
+function setLabelOpt(key, v, live) {
+  const it = items[selItem], sel = it && it.k === "label";
+  if (sel && !live) snapshot("Edit label");
+  labelOpts[key] = v; if (sel) updateSelItem(); syncLabelOptsUI();
+}
+function syncLabelOptsUI() {
+  const o = labelOpts, on = (id, v) => document.querySelectorAll("#" + id + " button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  on("labelBold", o.bold ? "1" : "0"); on("labelInk", o.ink); on("labelLinesSeg", o.lines); on("lineColSeg", o.lineColor ? "custom" : "match");
+  $("inkPick").hidden = o.ink !== "custom"; $("lineOpts").hidden = o.lines === "none"; $("linePick").hidden = !o.lineColor;
+  if (document.activeElement !== $("labelFill")) $("labelFill").value = o.fill;
+  if (document.activeElement !== $("labelEdge")) $("labelEdge").value = o.edge;
+  if (o.lineColor && document.activeElement !== $("lineColor")) $("lineColor").value = o.lineColor;
+  const grid = $("lineStyleGrid");
+  if (!grid.children.length) LINE_STYLES.forEach(v => { const b = document.createElement("button"); b.dataset.v = v; b.title = v[0].toUpperCase() + v.slice(1); b.appendChild(document.createElement("canvas")); b.onclick = () => setLabelOpt("lineStyle", v); grid.appendChild(b); });
+  [...grid.children].forEach(b => {
+    b.classList.toggle("on", b.dataset.v === o.lineStyle);
+    const c = b.firstChild, d = window.devicePixelRatio || 1; c.width = 150 * d; c.height = 20 * d; const g = c.getContext("2d"); g.scale(d, d);
+    drawRule(g, b.dataset.v, 75, 10, 130, 1.25, o.lineColor || (o.ink === "custom" ? o.fill : "#e6dcc5"), "rgba(0,0,0,0)");
+  });
+}
 function setLabelAlign(a, quiet) {
   labelAlign = a; document.querySelectorAll("#labelAlign button").forEach(b => b.classList.toggle("on", b.dataset.la === a));
   if (!quiet && items[selItem] && items[selItem].k === "label") { snapshot("Edit label"); updateSelItem(); }
@@ -3335,7 +3504,7 @@ stage.addEventListener("pointerdown", e => {
     } else if (pathMode === "major" || pathMode === "minor" || pathMode === "label") {
       const n = itemHit(lastX, lastY);
       if (n >= 0) { selItem = n; dragItem = { dx: items[n].x - lastX, dy: items[n].y - lastY }; }
-      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: cleanLabelText($("labelText").value) || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow, align: labelAlign }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
+      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: cleanLabelText($("labelText").value) || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow, align: labelAlign, calm: S.path.lcalm, shadow: S.path.lshadow, ...labelOpts }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       else { items.push({ k: "medal", kind: pathMode, x: lastX, y: lastY, size: S.path.msize, look: { ...medalStyle[pathMode] } }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       syncItemPanel(); drawMarks();
     }
@@ -3506,6 +3675,15 @@ $("labelText").addEventListener("input", () => {
 });
 $("labelText").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && $("labelText").value.includes("\n")) e.preventDefault(); }); // a second Enter does nothing: two lines at most
 document.querySelectorAll("#labelAlign button").forEach(b => b.onclick = () => setLabelAlign(b.dataset.la));
+document.querySelectorAll("#labelBold button").forEach(b => b.onclick = () => setLabelOpt("bold", b.dataset.v === "1"));
+document.querySelectorAll("#labelInk button").forEach(b => b.onclick = () => setLabelOpt("ink", b.dataset.v));
+document.querySelectorAll("#labelLinesSeg button").forEach(b => b.onclick = () => setLabelOpt("lines", b.dataset.v));
+document.querySelectorAll("#lineColSeg button").forEach(b => b.onclick = () => setLabelOpt("lineColor", b.dataset.v === "custom" ? ($("lineColor").value || "#8a6a3a") : ""));
+for (const [id, key] of [["labelFill", "fill"], ["labelEdge", "edge"], ["lineColor", "lineColor"]]) {
+  let started = false; // one undo step per colour-picking session
+  $(id).addEventListener("input", e => { setLabelOpt(key, e.target.value, started); started = true; });
+  $(id).addEventListener("change", () => { started = false; });
+}
 document.querySelectorAll("#pathMode button").forEach(b => b.onclick = () => setPathMode(b.dataset.mode));
 function setForestMode(m) { forestMode = m; document.querySelectorAll("#forestMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); }
 document.querySelectorAll("#forestMode button").forEach(b => b.onclick = () => setForestMode(b.dataset.mode));
@@ -3520,7 +3698,7 @@ document.querySelectorAll(".sl").forEach(el => {
   inp.oninput = () => { S[t][k] = +inp.value; show(); if (k === "tone" && view === "map" && !busy) renderMap(); };
   if (k === "lakes" || k === "detail") inp.onchange = () => { if (busy) return; compose(true); syncAged(false); render(); };
   if (t === "select") inp.onchange = () => applySelection(k);
-  if (k === "msize" || k === "lsize" || k === "lglow") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot(items[selItem].k === "label" ? "Edit label" : "Edit medallion"); }); }
+  if (k === "msize" || k === "lsize" || k === "lglow" || k === "lcalm" || k === "lshadow") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot(items[selItem].k === "label" ? "Edit label" : "Edit medallion"); }); }
   if (k === "dunes") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "drift") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "texture") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
