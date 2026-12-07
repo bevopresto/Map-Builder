@@ -342,8 +342,11 @@
         <div class="sl" data-tool="path" data-key="msize"></div>
       </div>
       <div id="labelBox" style="display:none">
-        <input id="labelText" type="text" placeholder="Name" value="Name" style="width:100%;box-sizing:border-box;margin:2px 0 10px;padding:7px 9px;border-radius:6px;border:1px solid var(--line,#3a3f46);background:#16191d;color:inherit;font-size:13px">
+        <textarea id="labelText" rows="2" placeholder="Name" title="Press Enter to break the name onto a second line" style="width:100%;box-sizing:border-box;margin:2px 0 4px;padding:7px 9px;border-radius:6px;border:1px solid var(--line,#3a3f46);background:#16191d;color:inherit;font-family:inherit;font-size:13px;line-height:1.35;resize:none">Name</textarea>
+        <p class="sub" style="margin:0 0 10px">Press Enter to break it onto a second line.</p>
         <div class="seg full" id="labelStyle"><button data-ls="classic" class="on">Classic</button><button data-ls="region">Region</button><button data-ls="water">Water</button><button data-ls="plain">Plain</button><button data-ls="chancery" style="font-family:'Map Chancery';font-size:15px">Chancery</button><button data-ls="oldprint" style="font-family:'Map Old Print';font-size:16px">Old print</button><button data-ls="brush" style="font-family:'Map Brush';font-size:15px">Brush</button><button data-ls="carved" style="font-family:'Map Carved';font-size:13px">Carved</button></div>
+        <label class="lbl">Align</label>
+        <div class="seg full" id="labelAlign"><button data-la="left">Left</button><button data-la="center" class="on">Centre</button><button data-la="right">Right</button></div>
         <div class="sl" data-tool="path" data-key="lsize"></div>
         <div class="sl" data-tool="path" data-key="lglow"></div>
       </div>
@@ -2742,30 +2745,39 @@ function drawMedal(g, x, y, r, look) {
   g.strokeStyle = hl; g.lineWidth = Math.max(0.5, r * 0.08); medalOutline(g, sh, x, y, r * 0.9); g.stroke();
   g.restore();
 }
+const labelLines = it => String(it.text).split("\n").map(t => t.trim()).filter((t, i, a) => t || a.length === 1).slice(0, 2);
 function drawLabel(g, x, y, it, k) {
-  const st = LABEL_STYLES[it.style] || LABEL_STYLES.classic, px = it.size * k * (st.scale || 1), txt = st.caps ? it.text.toUpperCase() : it.text;
+  const st = LABEL_STYLES[it.style] || LABEL_STYLES.classic, px = it.size * k * (st.scale || 1);
   g.save();
   g.font = `${st.italic ? "italic " : ""}${st.weight} ${px}px ${st.font}`;
   g.textBaseline = "middle"; g.lineJoin = "round";
-  const sp = st.spacing * px, chars = st.whole ? [txt] : [...txt]; // joined scripts are drawn as whole words so the letters stay connected
-  const widths = chars.map(c => g.measureText(c).width), total = widths.reduce((a, b) => a + b, 0) + sp * Math.max(0, chars.length - 1);
-  let cx = x - total / 2;
+  const sp = st.spacing * px, lh = px * 1.12;
+  // lay out each line (joined scripts as whole words, others letter by letter for their spacing)
+  const lines = labelLines(it).map(t => {
+    const txt = st.caps ? t.toUpperCase() : t, chars = st.whole ? [txt] : [...txt];
+    const widths = chars.map(c => g.measureText(c).width), w = widths.reduce((a, b) => a + b, 0) + sp * Math.max(0, chars.length - 1);
+    return { chars, widths, w };
+  });
+  const bw = Math.max(...lines.map(l => l.w)), al = it.align || "center", ops = [];
+  lines.forEach((l, n) => {
+    const ly = y + (n - (lines.length - 1) / 2) * lh;
+    let cx = al === "left" ? x - bw / 2 : al === "right" ? x + bw / 2 - l.w : x - l.w / 2;
+    l.chars.forEach((c, i) => { ops.push([c, cx, ly]); cx += l.widths[i] + sp; });
+  });
   // a soft glow behind the lettering (as on printed maps) calms whatever lies underneath: snow, sea ice, smoke or lava
   const gk = (it.glow == null ? 50 : it.glow) / 50; // 1 is the standard glow
   if (gk > 0.01) {
     g.save(); g.shadowColor = st.glow; g.strokeStyle = st.glow; g.globalAlpha = Math.min(1, gk);
     g.shadowBlur = px * (0.3 + 0.25 * gk); g.lineWidth = px * (0.18 + 0.12 * gk);
     const passes = 2 + Math.round(Math.max(0, gk - 1) * 2);
-    for (let pass = 0; pass < passes; pass++) { cx = x - total / 2; chars.forEach((c, i) => { g.strokeText(c, cx, y); cx += widths[i] + sp; }); }
+    for (let pass = 0; pass < passes; pass++) for (const [c, cx, cy] of ops) g.strokeText(c, cx, cy);
     g.restore();
   }
   g.strokeStyle = st.halo; g.lineWidth = Math.max(1, px * 0.14);
-  for (let pass = 0; pass < 2; pass++) {
-    cx = x - total / 2;
-    chars.forEach((c, i) => { if (pass === 0) g.strokeText(c, cx, y); else { g.fillStyle = st.fill; g.fillText(c, cx, y); } cx += widths[i] + sp; });
-  }
+  for (const [c, cx, cy] of ops) g.strokeText(c, cx, cy);
+  g.fillStyle = st.fill; for (const [c, cx, cy] of ops) g.fillText(c, cx, cy);
   g.restore();
-  return [total, px];
+  return [bw, px, lines.length, lh];
 }
 const MEDAL_R = { major: 8, minor: 4.6 };
 function itemHit(gx, gy) {
@@ -2776,8 +2788,8 @@ function itemHit(gx, gy) {
     else {
       const st = LABEL_STYLES[it.style] || LABEL_STYLES.classic;
       mc.font = `${st.italic ? "italic " : ""}${st.weight} ${it.size * (st.scale || 1)}px ${st.font}`;
-      const w = mc.measureText(st.caps ? it.text.toUpperCase() : it.text).width * (1 + st.spacing) + 2;
-      if (Math.abs(gx - it.x) < w / 2 && Math.abs(gy - it.y) < it.size * (st.scale || 1) * 0.65) return n;
+      const ls = labelLines(it), w = Math.max(...ls.map(t => mc.measureText(st.caps ? t.toUpperCase() : t).width)) * (1 + st.spacing) + 2, ps = it.size * (st.scale || 1);
+      if (Math.abs(gx - it.x) < w / 2 && Math.abs(gy - it.y) < ps * 0.65 + (ls.length - 1) * ps * 0.56) return n;
     }
   }
   return -1;
@@ -2788,8 +2800,8 @@ function drawItems(g, k, ox, oy, showSel) {
     const x = ox + it.x * k, y = oy + it.y * k;
     if (it.k === "medal") drawMedal(g, x, y, MEDAL_R[it.kind] * it.size / 100 * k, medalLook(it));
     else {
-      const [w, px] = drawLabel(g, x, y, it, k);
-      if (showSel && n === selItem) { g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.strokeRect(x - w / 2 - 4, y - px * 0.65, w + 8, px * 1.3); g.restore(); }
+      const [w, px, nl, lh] = drawLabel(g, x, y, it, k), hh = px * 0.65 + (nl - 1) * lh / 2;
+      if (showSel && n === selItem) { g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.strokeRect(x - w / 2 - 4, y - hh, w + 8, hh * 2); g.restore(); }
     }
     if (showSel && n === selItem && it.k === "medal") { const r = MEDAL_R[it.kind] * it.size / 100 * k + 4; g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.stroke(); g.restore(); }
   });
@@ -2809,7 +2821,7 @@ function syncItemPanel() {
   $("labelBox").style.display = isL ? "" : "none";
   $("medalBox").style.display = isM && !isL ? "" : "none";
   if (it) {
-    if (it.k === "label") { $("labelText").value = it.text; S.path.lsize = it.size; S.path.lglow = it.glow == null ? 50 : it.glow; setLabelStyle(it.style, true); }
+    if (it.k === "label") { $("labelText").value = it.text; S.path.lsize = it.size; S.path.lglow = it.glow == null ? 50 : it.glow; setLabelStyle(it.style, true); setLabelAlign(it.align || "center", true); }
     else S.path.msize = it.size;
     syncSliders();
   }
@@ -2857,11 +2869,16 @@ function syncMedalUI(keepPicker) {
 }
 function updateSelItem() {
   const it = items[selItem]; if (!it) return;
-  if (it.k === "label") { it.text = $("labelText").value || it.text; it.size = S.path.lsize; it.glow = S.path.lglow; it.style = labelStyle; }
+  if (it.k === "label") { it.text = cleanLabelText($("labelText").value) || it.text; it.size = S.path.lsize; it.glow = S.path.lglow; it.style = labelStyle; it.align = labelAlign; }
   else it.size = S.path.msize;
   drawMarks();
 }
-let labelStyle = "classic";
+let labelStyle = "classic", labelAlign = "center";
+const cleanLabelText = v => v.split("\n").slice(0, 2).join("\n").replace(/^\s+|\s+$/g, ""); // two lines at most
+function setLabelAlign(a, quiet) {
+  labelAlign = a; document.querySelectorAll("#labelAlign button").forEach(b => b.classList.toggle("on", b.dataset.la === a));
+  if (!quiet && items[selItem] && items[selItem].k === "label") { snapshot("Edit label"); updateSelItem(); }
+}
 function setLabelStyle(st, quiet) {
   labelStyle = st; document.querySelectorAll("#labelStyle button").forEach(b => b.classList.toggle("on", b.dataset.ls === st));
   if (!quiet && items[selItem] && items[selItem].k === "label") { snapshot("Edit label"); updateSelItem(); }
@@ -3156,7 +3173,7 @@ function afterHistory(msg) {
   climDirty = true; selV = -1; selItem = -1;
   if (typeof drawMarks === "function") { syncItemPanel(); drawMarks(); }
   drawPaths(); rasterStreams(); syncVolcanoPanel(); drawVolMarks();
-  compose(true); syncAged(false); render(); syncHistUI(); setStatus(msg);
+  compose(true); syncAged(false); render(); syncHistUI(); if (selItem >= items.length) selItem = -1; syncItemPanel(); setStatus(msg);
 }
 function doUndo() {
   if (busy) return; histFlush();
@@ -3318,7 +3335,7 @@ stage.addEventListener("pointerdown", e => {
     } else if (pathMode === "major" || pathMode === "minor" || pathMode === "label") {
       const n = itemHit(lastX, lastY);
       if (n >= 0) { selItem = n; dragItem = { dx: items[n].x - lastX, dy: items[n].y - lastY }; }
-      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: $("labelText").value.trim() || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
+      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: cleanLabelText($("labelText").value) || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow, align: labelAlign }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       else { items.push({ k: "medal", kind: pathMode, x: lastX, y: lastY, size: S.path.msize, look: { ...medalStyle[pathMode] } }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       syncItemPanel(); drawMarks();
     }
@@ -3483,7 +3500,12 @@ document.querySelectorAll("#lavaMode button").forEach(b => b.onclick = () => set
 function setPathMode(m) { pathMode = m; selItem = -1; document.querySelectorAll("#pathMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); $("pathEr").style.display = m === "erase" ? "" : "none"; syncItemPanel(); drawMarks(); }
 document.querySelectorAll("#labelStyle button").forEach(b => b.onclick = () => setLabelStyle(b.dataset.ls));
 $("labelText").addEventListener("focus", () => { if (items[selItem]) snapshot("Edit label"); });
-$("labelText").addEventListener("input", () => updateSelItem());
+$("labelText").addEventListener("input", () => {
+  const t = $("labelText"); if (t.value.split("\n").length > 2) { const c = t.selectionStart; t.value = t.value.split("\n").slice(0, 2).join("\n"); t.selectionStart = t.selectionEnd = Math.min(c, t.value.length); }
+  updateSelItem();
+});
+$("labelText").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && $("labelText").value.includes("\n")) e.preventDefault(); }); // a second Enter does nothing: two lines at most
+document.querySelectorAll("#labelAlign button").forEach(b => b.onclick = () => setLabelAlign(b.dataset.la));
 document.querySelectorAll("#pathMode button").forEach(b => b.onclick = () => setPathMode(b.dataset.mode));
 function setForestMode(m) { forestMode = m; document.querySelectorAll("#forestMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); }
 document.querySelectorAll("#forestMode button").forEach(b => b.onclick = () => setForestMode(b.dataset.mode));
@@ -3543,7 +3565,7 @@ $("relief").oninput = () => { if (view === "map" && !busy) renderMap(); };
 $("crisp").oninput = () => { if (view === "map" && !busy) { if (GL) GL.draw(); else renderMap(); } };
 
 window.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT") return;
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
   const k = e.key.toLowerCase();
   if ((e.metaKey || e.ctrlKey) && k === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
   if (e.ctrlKey && k === "y") { e.preventDefault(); doRedo(); return; }
