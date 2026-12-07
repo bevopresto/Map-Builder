@@ -26,6 +26,12 @@
   button.primary{background:var(--accent);color:#1b1408;border-color:var(--accent);font-weight:600}
   button.primary.stale{box-shadow:0 0 0 3px rgba(217,163,91,.28)}
   .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px}
+  .mgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:12px}
+  .mgrid button{padding:3px;display:grid;place-items:center;aspect-ratio:1;min-width:0}
+  .mgrid button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .mgrid canvas{width:30px;height:30px}
+  .mgrid .chip{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+  .mgrid input[type=color]{width:100%;height:100%;padding:0;border:0;background:none;cursor:pointer}
   .mixrow{display:flex;flex-direction:column;gap:6px;margin-top:16px;color:var(--muted)}
   .mixrow b{color:var(--text);font-weight:600}
   .mixrow input{width:100%}
@@ -323,7 +329,13 @@
       <h2>Roads and streams</h2><p class="sub">Draw a line. It's smoothed into natural curves and laid on the land. Roads and tracks cross water on bridges.</p>
       <div class="seg full" id="pathMode"><button data-mode="road" class="on">Road</button><button data-mode="track">Track</button><button data-mode="stream">Stream</button><button data-mode="major">Major</button><button data-mode="minor">Minor</button><button data-mode="label">Label</button><button data-mode="erase">Erase</button></div>
       <p class="sub" id="itemHint"></p>
-      <div id="medalBox" style="display:none"><div class="sl" data-tool="path" data-key="msize"></div></div>
+      <div id="medalBox" style="display:none">
+        <label class="lbl">Shape</label><div class="mgrid" id="mShape"></div>
+        <label class="lbl">Emblem</label><div class="mgrid" id="mEmblem"></div>
+        <label class="lbl">Metal</label><div class="mgrid" id="mMetal"></div>
+        <label class="lbl">Face</label><div class="mgrid" id="mFace"></div>
+        <div class="sl" data-tool="path" data-key="msize"></div>
+      </div>
       <div id="labelBox" style="display:none">
         <input id="labelText" type="text" placeholder="Name" value="Name" style="width:100%;box-sizing:border-box;margin:2px 0 10px;padding:7px 9px;border-radius:6px;border:1px solid var(--line,#3a3f46);background:#16191d;color:inherit;font-size:13px">
         <div class="seg full" id="labelStyle"><button data-ls="classic" class="on">Classic</button><button data-ls="region">Region</button><button data-ls="water">Water</button><button data-ls="plain">Plain</button></div>
@@ -2635,7 +2647,7 @@ function drawPaths() {
   if (GL) GL.uploadPaths();
 }
 function rasterStreams() { // streams on the grid, so they carve their channels and feed the rivers
-  sctx.fillStyle = "#000"; sctx.fillRect(0, 0, W, H);
+  sctx.globalCompositeOperation = "source-over"; sctx.fillStyle = "#000"; sctx.fillRect(0, 0, W, H); // clear properly: erased streams must stop carrying water
   sctx.lineCap = "round"; sctx.lineJoin = "round"; sctx.globalCompositeOperation = "lighter";
   for (const pa of paths) if (pa.t === "stream") { const q = { t: "stream", pts: pa.pts }; sctx.strokeStyle = "#fff"; sctx.lineWidth = 1.3; sctx.beginPath(); sctx.moveTo(q.pts[0][0], q.pts[0][1]); for (let k = 1; k < q.pts.length; k++) sctx.lineTo(q.pts[k][0], q.pts[k][1]); sctx.stroke(); }
   const d = sctx.getImageData(0, 0, W, H).data;
@@ -2644,42 +2656,80 @@ function rasterStreams() { // streams on the grid, so they carve their channels 
 }
 function erasePaths(x, y, R) {
   const out = [];
+  const keep = c => c.length > 1 && Math.hypot(c[c.length - 1][0] - c[0][0], c[c.length - 1][1] - c[0][1]) > 2; // drop crumbs too short to see
   for (const pa of paths) {
     let cur = [];
     for (const q of pa.pts) {
-      if (Math.hypot(q[0] - x, q[1] - y) < R) { if (cur.length > 1) out.push({ t: pa.t, pts: cur }); cur = []; }
+      if (Math.hypot(q[0] - x, q[1] - y) < R) { if (keep(cur)) out.push({ t: pa.t, pts: cur }); cur = []; }
       else cur.push(q);
     }
-    if (cur.length > 1) out.push({ t: pa.t, pts: cur });
+    if (keep(cur)) out.push({ t: pa.t, pts: cur });
   }
   const changed = out.length !== paths.length || out.some((pa, k) => pa.pts.length !== paths[k].pts.length);
   paths = out; return changed;
 }
 // ---- medallions and labels ----
-function drawMedal(g, x, y, r, major) {
+// ---- medallion looks: shape, emblem, metal and face colour ----
+const MEDAL_METALS = { gold: ["#f6e2a6", "#c99a43", "#6e4c17"], silver: ["#f2f2ee", "#a9a8a2", "#55544f"], bronze: ["#f3cba2", "#b5733c", "#5a2f12"], iron: ["#c3c6ca", "#62666b", "#26282b"] };
+const MEDAL_FACES = ["#44201a", "#1f2f4a", "#1f3b26", "#2c3036", "#121314", "#e6dcc5"];
+const MEDAL_FACE_NAMES = ["Oxblood", "Navy", "Forest", "Slate", "Black", "Ivory"];
+const MEDAL_SHAPES = ["circle", "shield", "diamond", "hexagon"];
+const MEDAL_EMBLEMS = ["star", "dot", "tower", "crown", "anchor", "peak", "flame", "tree", "none"];
+const MEDAL_DEFAULT = { major: { shape: "circle", emblem: "star", metal: "gold", face: "#44201a" }, minor: { shape: "circle", emblem: "dot", metal: "silver", face: "#2c3036" } };
+const medalLook = it => ({ ...MEDAL_DEFAULT[it.kind === "minor" ? "minor" : "major"], ...(it.look || {}) });
+function shadeHex(h, t) { // t > 0 lightens toward white, t < 0 darkens toward black
+  const n = parseInt(h.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.round(t > 0 ? v + (255 - v) * t : v * (1 + t)));
+  return "rgb(" + c.join(",") + ")";
+}
+function medalOutline(g, shape, x, y, r) {
+  g.beginPath();
+  if (shape === "shield") {
+    g.moveTo(x - r * 0.86, y - r * 0.82); g.quadraticCurveTo(x, y - r * 0.98, x + r * 0.86, y - r * 0.82);
+    g.lineTo(x + r * 0.86, y - r * 0.05); g.quadraticCurveTo(x + r * 0.8, y + r * 0.62, x, y + r * 1.02);
+    g.quadraticCurveTo(x - r * 0.8, y + r * 0.62, x - r * 0.86, y - r * 0.05); g.closePath();
+  } else if (shape === "diamond") { const q = r * 1.12; g.moveTo(x, y - q); g.lineTo(x + q, y); g.lineTo(x, y + q); g.lineTo(x - q, y); g.closePath(); }
+  else if (shape === "hexagon") { for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; g.lineTo(x + Math.cos(a) * r * 1.02, y + Math.sin(a) * r * 1.02); } g.closePath(); }
+  else g.arc(x, y, r, 0, 6.2832);
+}
+function medalEmblem(g, em, x, y, r, ink, dark) {
+  g.fillStyle = ink; g.strokeStyle = ink; g.lineCap = "round"; g.lineJoin = "round";
+  const P = pts => { g.beginPath(); pts.forEach(([a, b], k) => k ? g.lineTo(x + a * r, y + b * r) : g.moveTo(x + a * r, y + b * r)); g.closePath(); g.fill(); };
+  if (em === "star") { g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.2 : r * 0.46; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); g.fill(); }
+  else if (em === "dot") { g.beginPath(); g.arc(x, y, r * 0.22, 0, 6.2832); g.fill(); }
+  else if (em === "tower") {
+    P([[-0.24, 0.4], [-0.24, -0.12], [-0.32, -0.12], [-0.32, -0.38], [-0.19, -0.38], [-0.19, -0.27], [-0.06, -0.27], [-0.06, -0.38], [0.06, -0.38], [0.06, -0.27], [0.19, -0.27], [0.19, -0.38], [0.32, -0.38], [0.32, -0.12], [0.24, -0.12], [0.24, 0.4]]);
+    g.fillStyle = dark; g.beginPath(); g.moveTo(x - r * 0.08, y + r * 0.4); g.lineTo(x - r * 0.08, y + r * 0.16); g.arc(x, y + r * 0.16, r * 0.08, Math.PI, 0); g.lineTo(x + r * 0.08, y + r * 0.4); g.closePath(); g.fill();
+  } else if (em === "crown") {
+    P([[-0.38, 0.28], [-0.42, -0.2], [-0.2, 0.02], [0, -0.32], [0.2, 0.02], [0.42, -0.2], [0.38, 0.28]]);
+    for (const [a, b] of [[-0.42, -0.25], [0, -0.38], [0.42, -0.25]]) { g.beginPath(); g.arc(x + a * r, y + b * r, r * 0.065, 0, 6.2832); g.fill(); }
+  } else if (em === "anchor") {
+    g.lineWidth = r * 0.085; g.beginPath(); g.arc(x, y - r * 0.33, r * 0.08, 0, 6.2832); g.stroke();
+    g.beginPath(); g.moveTo(x, y - r * 0.25); g.lineTo(x, y + r * 0.4); g.moveTo(x - r * 0.18, y - r * 0.12); g.lineTo(x + r * 0.18, y - r * 0.12);
+    g.moveTo(x - r * 0.34, y + r * 0.12); g.quadraticCurveTo(x - r * 0.3, y + r * 0.42, x, y + r * 0.42); g.quadraticCurveTo(x + r * 0.3, y + r * 0.42, x + r * 0.34, y + r * 0.12); g.stroke();
+  } else if (em === "peak") { P([[-0.44, 0.3], [-0.1, -0.3], [0.04, -0.06], [0.16, -0.2], [0.44, 0.3]]); g.fillStyle = dark; P([[-0.1, -0.3], [-0.2, -0.12], [-0.12, -0.15], [-0.06, -0.1], [0.0, -0.13]]); }
+  else if (em === "flame") {
+    g.beginPath(); g.moveTo(x, y + r * 0.42); g.bezierCurveTo(x - r * 0.42, y + r * 0.4, x - r * 0.36, y - r * 0.05, x - r * 0.08, y - r * 0.42);
+    g.bezierCurveTo(x - r * 0.04, y - r * 0.15, x + r * 0.12, y - r * 0.12, x + r * 0.1, y - r * 0.3); g.bezierCurveTo(x + r * 0.4, y - r * 0.05, x + r * 0.38, y + r * 0.4, x, y + r * 0.42); g.fill();
+    g.fillStyle = dark; g.beginPath(); g.moveTo(x, y + r * 0.36); g.bezierCurveTo(x - r * 0.16, y + r * 0.34, x - r * 0.12, y + r * 0.12, x, y - r * 0.02); g.bezierCurveTo(x + r * 0.12, y + r * 0.12, x + r * 0.16, y + r * 0.34, x, y + r * 0.36); g.fill();
+  } else if (em === "tree") { P([[0, -0.44], [0.2, -0.14], [0.1, -0.14], [0.3, 0.12], [0.16, 0.12], [0.36, 0.34], [-0.36, 0.34], [-0.16, 0.12], [-0.3, 0.12], [-0.1, -0.14], [-0.2, -0.14]]); P([[-0.06, 0.34], [0.06, 0.34], [0.06, 0.46], [-0.06, 0.46]]); }
+}
+function drawMedal(g, x, y, r, look) {
+  const m = MEDAL_METALS[look.metal] || MEDAL_METALS.gold, sh = look.shape;
   g.save();
   g.shadowColor = "rgba(0,0,0,0.55)"; g.shadowBlur = r * 0.5; g.shadowOffsetX = r * 0.12; g.shadowOffsetY = r * 0.18;
   const rim = g.createLinearGradient(x - r, y - r, x + r, y + r);
-  if (major) { rim.addColorStop(0, "#f6e2a6"); rim.addColorStop(0.45, "#c99a43"); rim.addColorStop(1, "#6e4c17"); }
-  else { rim.addColorStop(0, "#f2f2ee"); rim.addColorStop(0.5, "#a9a8a2"); rim.addColorStop(1, "#55544f"); }
-  g.fillStyle = rim; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
+  rim.addColorStop(0, m[0]); rim.addColorStop(0.47, m[1]); rim.addColorStop(1, m[2]);
+  g.fillStyle = rim; medalOutline(g, sh, x, y, r); g.fill();
   g.shadowColor = "transparent";
-  // the inset face
-  const face = g.createRadialGradient(x - r * 0.2, y - r * 0.25, r * 0.1, x, y, r * 0.78);
-  if (major) { face.addColorStop(0, "#5a2a1f"); face.addColorStop(1, "#2a120d"); } else { face.addColorStop(0, "#3d4148"); face.addColorStop(1, "#1d2024"); }
-  g.fillStyle = face; g.beginPath(); g.arc(x, y, r * 0.74, 0, 6.2832); g.fill();
-  g.strokeStyle = major ? "rgba(246,220,150,0.9)" : "rgba(230,230,225,0.8)"; g.lineWidth = Math.max(0.6, r * 0.07);
-  g.beginPath(); g.arc(x, y, r * 0.62, 0, 6.2832); g.stroke();
-  // emblem: a star for a major place, a dot for a minor one
-  g.fillStyle = rim;
-  if (major) {
-    g.beginPath();
-    for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.2 : r * 0.46; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-    g.closePath(); g.fill();
-  } else { g.beginPath(); g.arc(x, y, r * 0.22, 0, 6.2832); g.fill(); }
-  // a highlight along the top of the rim
-  g.strokeStyle = "rgba(255,255,255,0.45)"; g.lineWidth = Math.max(0.5, r * 0.08);
-  g.beginPath(); g.arc(x, y, r * 0.9, Math.PI * 1.1, Math.PI * 1.75); g.stroke();
+  // the inset face, in its chosen colour
+  const face = g.createRadialGradient(x - r * 0.2, y - r * 0.25, r * 0.1, x, y, r * 0.8);
+  face.addColorStop(0, shadeHex(look.face, 0.16)); face.addColorStop(1, shadeHex(look.face, -0.45));
+  g.fillStyle = face; medalOutline(g, sh, x, y, r * 0.74); g.fill();
+  g.strokeStyle = m[0]; g.globalAlpha = 0.85; g.lineWidth = Math.max(0.6, r * 0.07); medalOutline(g, sh, x, y, r * 0.62); g.stroke(); g.globalAlpha = 1;
+  medalEmblem(g, look.emblem, x, y, r, rim, shadeHex(look.face, -0.3));
+  // light catching the upper-left of the rim
+  const hl = g.createLinearGradient(x - r, y - r, x + r * 0.3, y + r * 0.3); hl.addColorStop(0, "rgba(255,255,255,0.5)"); hl.addColorStop(1, "rgba(255,255,255,0)");
+  g.strokeStyle = hl; g.lineWidth = Math.max(0.5, r * 0.08); medalOutline(g, sh, x, y, r * 0.9); g.stroke();
   g.restore();
 }
 function drawLabel(g, x, y, it, k) {
@@ -2726,7 +2776,7 @@ function itemHit(gx, gy) {
 function drawItems(g, k, ox, oy, showSel) {
   items.forEach((it, n) => {
     const x = ox + it.x * k, y = oy + it.y * k;
-    if (it.k === "medal") drawMedal(g, x, y, MEDAL_R[it.kind] * it.size / 100 * k, it.kind === "major");
+    if (it.k === "medal") drawMedal(g, x, y, MEDAL_R[it.kind] * it.size / 100 * k, medalLook(it));
     else {
       const [w, px] = drawLabel(g, x, y, it, k);
       if (showSel && n === selItem) { g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.strokeRect(x - w / 2 - 4, y - px * 0.65, w + 8, px * 1.3); g.restore(); }
@@ -2753,8 +2803,47 @@ function syncItemPanel() {
     else S.path.msize = it.size;
     syncSliders();
   }
+  if (isM && !isL) syncMedalUI();
   $("itemHint").textContent = it ? "Editing the selected " + (it.k === "label" ? "label" : "medallion") + ". Drag it to move it, or press Delete to remove it." :
     pathMode === "label" ? "Type the name, choose a style, then click the map to place it." : pathMode === "major" || pathMode === "minor" ? "Click the map to place a medallion." : "";
+}
+// the medallion style controls: each choice is a small live preview of the medallion itself
+const medalStyle = { major: { ...MEDAL_DEFAULT.major }, minor: { ...MEDAL_DEFAULT.minor } };
+function medalKindNow() { const it = items[selItem]; return it && it.k === "medal" ? it.kind : pathMode === "minor" ? "minor" : "major"; }
+function medalLookNow() { const it = items[selItem]; return it && it.k === "medal" ? medalLook(it) : medalStyle[medalKindNow()]; }
+function setMedalProp(k, v) {
+  const it = items[selItem];
+  if (it && it.k === "medal") { snapshot("Edit medallion"); it.look = { ...medalLook(it), [k]: v }; drawMarks(); }
+  medalStyle[medalKindNow()][k] = v; syncMedalUI();
+}
+function medalPreview(look) {
+  const c = document.createElement("canvas"); c.width = c.height = 60; const g = c.getContext("2d");
+  drawMedal(g, 30, 29, 21, look); return c;
+}
+function buildMedalUI() {
+  const box = (id, list, prop, label) => {
+    const el = $(id); el.innerHTML = "";
+    list.forEach(v => { const b = document.createElement("button"); b.dataset.v = v; b.title = label(v); b.onclick = () => setMedalProp(prop, v); el.appendChild(b); });
+  };
+  const cap = v => v[0].toUpperCase() + v.slice(1);
+  box("mShape", MEDAL_SHAPES, "shape", cap); box("mEmblem", MEDAL_EMBLEMS, "emblem", v => v === "none" ? "No emblem" : cap(v)); box("mMetal", Object.keys(MEDAL_METALS), "metal", cap);
+  const f = $("mFace"); f.innerHTML = "";
+  MEDAL_FACES.forEach((c, k) => { const b = document.createElement("button"); b.dataset.v = c; b.title = MEDAL_FACE_NAMES[k]; b.innerHTML = `<span class="chip" style="background:${c}"></span>`; b.onclick = () => setMedalProp("face", c); f.appendChild(b); });
+  const cb = document.createElement("button"); cb.title = "Any colour"; cb.dataset.v = "custom";
+  const inp = document.createElement("input"); inp.type = "color"; inp.id = "mFaceCustom";
+  let pickStart = true;
+  inp.oninput = () => { const it = items[selItem]; if (pickStart && it && it.k === "medal") { snapshot("Edit medallion"); } pickStart = false; if (it && it.k === "medal") { it.look = { ...medalLook(it), face: inp.value }; drawMarks(); } medalStyle[medalKindNow()].face = inp.value; syncMedalUI(true); };
+  inp.onchange = () => { pickStart = true; };
+  cb.appendChild(inp); f.appendChild(cb);
+}
+function syncMedalUI(keepPicker) {
+  if (!$("mShape").children.length) buildMedalUI();
+  const lk = medalLookNow();
+  const fill = (id, prop) => [...$(id).children].forEach(b => { b.classList.toggle("on", b.dataset.v === lk[prop]); b.replaceChildren(medalPreview({ ...lk, [prop]: b.dataset.v })); });
+  fill("mShape", "shape"); fill("mEmblem", "emblem"); fill("mMetal", "metal");
+  const preset = MEDAL_FACES.includes(lk.face);
+  [...$("mFace").children].forEach(b => b.classList.toggle("on", b.dataset.v === lk.face || (b.dataset.v === "custom" && !preset)));
+  if (!keepPicker) $("mFaceCustom").value = lk.face;
 }
 function updateSelItem() {
   const it = items[selItem]; if (!it) return;
@@ -3220,7 +3309,7 @@ stage.addEventListener("pointerdown", e => {
       const n = itemHit(lastX, lastY);
       if (n >= 0) { selItem = n; dragItem = { dx: items[n].x - lastX, dy: items[n].y - lastY }; }
       else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: $("labelText").value.trim() || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
-      else { items.push({ k: "medal", kind: pathMode, x: lastX, y: lastY, size: S.path.msize }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
+      else { items.push({ k: "medal", kind: pathMode, x: lastX, y: lastY, size: S.path.msize, look: { ...medalStyle[pathMode] } }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       syncItemPanel(); drawMarks();
     }
     else { curPath = { t: pathMode, pts: [[lastX, lastY]] }; }
@@ -3706,7 +3795,7 @@ function applyMap(d, layers) {
   if (d.sun) { Object.assign(sun, { windDir: 290, windStr: 50 }, d.sun); syncSun(); }
   if (d.natGlaciers != null) S.climate.glaciers = d.natGlaciers; if (d.natForests != null) S.forest.natural = d.natForests; syncSliders();
   volcanoes = Array.isArray(d.volcanoes) ? d.volcanoes : []; selV = -1;
-  paths = Array.isArray(d.paths) ? d.paths : []; curPath = null;
+  paths = (Array.isArray(d.paths) ? d.paths : []).filter(pa => pa.pts && pa.pts.length > 1 && Math.hypot(pa.pts[pa.pts.length - 1][0] - pa.pts[0][0], pa.pts[pa.pts.length - 1][1] - pa.pts[0][1]) > 2); curPath = null; // leftover crumbs from erasing are dropped
   items = Array.isArray(d.items) ? d.items : []; selItem = -1;
   aged = !!d.aged; if (!aged) D.fill(0); weathered = !!d.weathered; ageMix = d.ageMix == null ? 1 : d.ageMix;
   clearSelection(); drawPaths(); rasterStreams(); syncItemPanel(); drawMarks(); syncVolcanoPanel(); drawVolMarks();
