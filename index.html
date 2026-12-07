@@ -31,6 +31,8 @@
   button.primary{background:var(--accent);color:#1b1408;border-color:var(--accent);font-weight:600}
   button.primary.stale{box-shadow:0 0 0 3px rgba(217,163,91,.28)}
   .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px}
+  #fmtBtn.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 22%, transparent);color:var(--text)}
+  #stage.fmtbrush{cursor:copy}
   .pickrow{display:flex;gap:10px;margin:8px 0 6px}
   .pickrow[hidden]{display:none}
   .pickrow label{flex:1;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 4px 4px 9px}
@@ -342,6 +344,7 @@
       <h2>Roads and streams</h2><p class="sub">Draw a line. It's smoothed into natural curves and laid on the land. Roads and tracks cross water on bridges.</p>
       <div class="seg full" id="pathMode"><button data-mode="road" class="on">Road</button><button data-mode="track">Track</button><button data-mode="stream">Stream</button><button data-mode="major">Major</button><button data-mode="minor">Minor</button><button data-mode="label">Label</button><button data-mode="erase">Erase</button></div>
       <p class="sub" id="itemHint"></p>
+      <div id="fmtRow" style="display:none;margin:-4px 0 12px"><button id="fmtBtn" class="ib" style="width:100%;justify-content:center" title="Copy the selected item's look, then click other labels or medallions to give them the same look. Esc to stop. Shortcuts: Ctrl+Shift+C to copy, Ctrl+Shift+V to paste onto the selected item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h13v5H4z"/><path d="M17 6.5h2.5V11H11v3"/><path d="M9.5 14h3v6.5h-3z"/></svg><span id="fmtTxt">Paint style</span></button></div>
       <div id="medalBox" style="display:none">
         <label class="lbl">Shape</label><div class="mgrid" id="mShape"></div>
         <label class="lbl">Emblem</label><div class="mgrid" id="mEmblem"></div>
@@ -367,6 +370,7 @@
         <div class="seg full" id="labelLinesSeg"><button data-v="none" class="on">None</button><button data-v="above">Above</button><button data-v="below">Below</button><button data-v="both">Both</button></div>
         <div id="lineOpts" hidden>
           <div class="rgrid" id="lineStyleGrid"></div>
+          <div class="sl" data-tool="path" data-key="lgap"></div>
           <div class="seg full" id="lineColSeg"><button data-v="match" class="on">Match lettering</button><button data-v="custom">Own colour</button></div>
           <div class="pickrow" id="linePick" hidden><label>Line colour <input type="color" id="lineColor" value="#8a6a3a"></label></div>
         </div>
@@ -544,7 +548,7 @@ const D = new Float32Array(N); // ageing: how much the weather has changed each 
 const S = {
   land: { size: 45, strength: 60, feather: 70, coast: 50, lakes: 50, depth: 50, detail: 50 },
   sculpt: { size: 30, strength: 50, feather: 70, sh: 600 },
-  path: { size: 6, strength: 100, feather: 0, msize: 100, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0 },
+  path: { size: 6, strength: 100, feather: 0, msize: 100, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0, lgap: 50 },
   select: { lift: 0, rough: 50, jag: 0, ldepth: 50, fdens: 100 },
   height: { size: 45, strength: 60, feather: 70, rough: 50, tone: 10, dunes: 50 },
   lava: { size: 12, strength: 80, feather: 60 },
@@ -564,6 +568,7 @@ const SPEC = {
   lsize: ["Text size", 4, 48, "How big the label is, measured against the map, so it scales with zoom and exports"],
   lglow: ["Glow", 0, 100, "The soft haze behind the lettering that keeps it readable on busy ground: 0 for none, 50 standard, 100 strongest"],
   lcalm: ["Calm", 0, 100, "Quietens the land right behind the lettering: flattens the shading, shadows and fine texture, and softens the contrast"],
+  lgap: ["Line spacing", 0, 100, "How far the lines sit from the lettering"],
   lshadow: ["Shadow", 0, 100, "A crisp shadow cast away from the sun, as if the lettering floats just above the land"],
   lift: ["Height", -60, 120, "Make this range lower or higher: the percentage it changes by"],
   rough: ["Roughness", 0, 100, "How rugged this range is"],
@@ -2783,7 +2788,7 @@ function drawMedal(g, x, y, r, look) {
   g.restore();
 }
 const labelLines = it => String(it.text).split("\n").map(t => t.trim()).filter((t, i, a) => t || a.length === 1).slice(0, 2);
-const LABEL_DEFAULT = { bold: false, ink: "style", fill: "#22170c", edge: "#f4ecd6", calm: 0, shadow: 0, lines: "none", lineStyle: "diamond", lineColor: "" };
+const LABEL_DEFAULT = { bold: false, ink: "style", fill: "#22170c", edge: "#f4ecd6", calm: 0, shadow: 0, lines: "none", lineStyle: "diamond", lineColor: "", lineGap: 50 };
 const labelOpt = it => ({ ...LABEL_DEFAULT, ...it });
 const hexRgb = h => { const n = parseInt(String(h).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 const rgba = (h, a) => { const c = hexRgb(h); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
@@ -2852,9 +2857,9 @@ function drawLabel(g, x, y, it, k) {
     l.chars.forEach((c, i) => { ops.push([c, cx, ly]); cx += l.widths[i] + sp; });
   });
   const top = y - (lines.length - 1) / 2 * lh - px * 0.5, bot = y + (lines.length - 1) / 2 * lh + px * 0.5;
-  const rules = [];
-  if (o.lines === "above" || o.lines === "both") rules.push(top - px * 0.32);
-  if (o.lines === "below" || o.lines === "both") rules.push(bot + px * 0.32);
+  const rules = [], gap = px * (0.12 + 0.012 * o.lineGap); // 50 sits about two-thirds of a letter height away
+  if (o.lines === "above" || o.lines === "both") rules.push(top - gap);
+  if (o.lines === "below" || o.lines === "both") rules.push(bot + gap);
   const ruleW = Math.max(bw * 1.12, px * 4), u = px * 0.095, ruleCol = o.lineColor || ink.fill;
   // a crisp shadow cast away from the map's sun, as if the lettering floats just above the land
   if (o.shadow > 0) {
@@ -2880,7 +2885,7 @@ function drawLabel(g, x, y, it, k) {
   if (o.bold) { g.strokeStyle = ink.fill; g.lineWidth = px * 0.045; for (const [c, cx, cy] of ops) g.strokeText(c, cx, cy); } // heavier strokes, for any font
   for (const ry of rules) drawRule(g, o.lineStyle, x, ry, ruleW, u, ruleCol, ink.halo);
   g.restore();
-  return [Math.max(bw, rules.length ? ruleW : 0), px, lines.length, lh, rules.length ? px * 0.55 : 0];
+  return [Math.max(bw, rules.length ? ruleW : 0), px, lines.length, lh, rules.length ? gap + px * 0.25 : 0];
 }
 // ---- calm patches: the land behind a label is quietened by the renderer ----
 const calmM = new Float32Array(N), calmT = new Float32Array(N);
@@ -2889,12 +2894,12 @@ function syncCalm(force) {
   if (!GL) return;
   const mc = document.createElement("canvas").getContext("2d");
   const list = items.filter(it => it.k === "label" && labelOpt(it).calm > 0);
-  const sig = JSON.stringify(list.map(it => [it.x, it.y, it.text, it.style, it.size, it.calm, it.ink, it.fill, it.autoLight, it.align, it.lines, it.bold]));
+  const sig = JSON.stringify(list.map(it => [it.x, it.y, it.text, it.style, it.size, it.calm, it.ink, it.fill, it.autoLight, it.align, it.lines, it.lineGap, it.bold]));
   if (sig === calmSig && !force) return false;
   calmSig = sig; calmM.fill(0); calmT.fill(0.5);
   for (const it of list) {
     const { px, lh, lines, bw } = labelLayout(mc, it, 1), a = labelOpt(it).calm / 100, tone = labelInk(it).dark ? 1 : 0;
-    const hw = bw / 2 + px * 0.45, hh = (lines.length - 1) * lh / 2 + px * 0.6 + (labelOpt(it).lines !== "none" ? px * 0.55 : 0), fe = Math.max(4, px * 1.5);
+    const hw = bw / 2 + px * 0.45, hh = (lines.length - 1) * lh / 2 + px * 0.6 + (labelOpt(it).lines !== "none" ? px * (0.37 + 0.012 * labelOpt(it).lineGap) : 0), fe = Math.max(4, px * 1.5);
     const xa = Math.max(0, Math.floor(it.x - hw - fe)), xb = Math.min(W - 1, Math.ceil(it.x + hw + fe)), ya = Math.max(0, Math.floor(it.y - hh - fe)), yb = Math.min(H - 1, Math.ceil(it.y + hh + fe));
     for (let yy = ya; yy <= yb; yy++) for (let xx = xa; xx <= xb; xx++) {
       const dx = Math.max(0, Math.abs(xx - it.x) - hw), dy = Math.max(0, Math.abs(yy - it.y) - hh), d = Math.hypot(dx, dy) / fe;
@@ -2965,9 +2970,10 @@ function drawMarks() {
 function syncItemPanel() {
   const it = items[selItem], isL = pathMode === "label" || (it && it.k === "label"), isM = pathMode === "major" || pathMode === "minor" || (it && it.k === "medal");
   $("labelBox").style.display = isL ? "" : "none";
+  $("fmtRow").style.display = isL || isM || fmtBrush ? "" : "none"; syncFmtUI();
   $("medalBox").style.display = isM && !isL ? "" : "none";
   if (it) {
-    if (it.k === "label") { const o = labelOpt(it); $("labelText").value = it.text; S.path.lsize = it.size; S.path.lglow = it.glow == null ? 50 : it.glow; S.path.lcalm = o.calm; S.path.lshadow = o.shadow; for (const key in labelOpts) labelOpts[key] = o[key]; setLabelStyle(it.style, true); setLabelAlign(it.align || "center", true); }
+    if (it.k === "label") { const o = labelOpt(it); $("labelText").value = it.text; S.path.lsize = it.size; S.path.lglow = it.glow == null ? 50 : it.glow; S.path.lcalm = o.calm; S.path.lshadow = o.shadow; S.path.lgap = o.lineGap; for (const key in labelOpts) labelOpts[key] = o[key]; setLabelStyle(it.style, true); setLabelAlign(it.align || "center", true); }
     else S.path.msize = it.size;
     syncSliders();
   }
@@ -2976,6 +2982,30 @@ function syncItemPanel() {
   $("itemHint").textContent = it ? "Editing the selected " + (it.k === "label" ? "label" : "medallion") + ". Drag it to move it, or press Delete to remove it." :
     pathMode === "label" ? "Type the name, choose a style, then click the map to place it." : pathMode === "major" || pathMode === "minor" ? "Click the map to place a medallion." : "";
 }
+// ---- the style brush: copy one label's or medallion's look and paint it onto others ----
+let fmtCopy = null, fmtBrush = false;
+const FMT_LABEL = ["style", "size", "glow", "calm", "shadow", "align", "bold", "ink", "fill", "edge", "lines", "lineStyle", "lineColor", "lineGap"];
+function copyFormat(it) {
+  if (!it) return false;
+  if (it.k === "label") { const o = labelOpt(it), d = {}; for (const key of FMT_LABEL) d[key] = o[key]; if (d.glow == null) d.glow = 50; if (!d.align) d.align = "center"; fmtCopy = { k: "label", d }; }
+  else fmtCopy = { k: "medal", d: { kind: it.kind, size: it.size, look: { ...medalLook(it) } } };
+  return true;
+}
+function pasteFormat(it) {
+  if (!fmtCopy || !it) return false;
+  if (it.k !== fmtCopy.k) { setStatus("That style came from a " + (fmtCopy.k === "label" ? "label" : "medallion") + ", so it only goes onto " + (fmtCopy.k === "label" ? "labels." : "medallions.")); return false; }
+  const d = JSON.parse(JSON.stringify(fmtCopy.d)); delete it.autoLight; Object.assign(it, d); return true;
+}
+function setFmtBrush(on) {
+  fmtBrush = on && !!fmtCopy; stage.classList.toggle("fmtbrush", fmtBrush); syncFmtUI();
+  setStatus(fmtBrush ? "Style brush on: click labels or medallions to give them this look. Esc or the button to stop." : "");
+}
+function syncFmtUI() {
+  const b = $("fmtBtn"); if (!b) return; const it = items[selItem];
+  b.classList.toggle("on", fmtBrush); b.disabled = !fmtBrush && !it;
+  $("fmtTxt").textContent = fmtBrush ? "Painting style: click items, Esc to stop" : "Paint style";
+}
+$("fmtBtn").onclick = () => { if (fmtBrush) setFmtBrush(false); else if (copyFormat(items[selItem])) setFmtBrush(true); };
 // the medallion style controls: each choice is a small live preview of the medallion itself
 const medalStyle = { major: { ...MEDAL_DEFAULT.major }, minor: { ...MEDAL_DEFAULT.minor } };
 function medalKindNow() { const it = items[selItem]; return it && it.k === "medal" ? it.kind : pathMode === "minor" ? "minor" : "major"; }
@@ -3016,7 +3046,7 @@ function syncMedalUI(keepPicker) {
 }
 function updateSelItem() {
   const it = items[selItem]; if (!it) return;
-  if (it.k === "label") { it.text = cleanLabelText($("labelText").value) || it.text; it.size = S.path.lsize; it.glow = S.path.lglow; it.calm = S.path.lcalm; it.shadow = S.path.lshadow; it.style = labelStyle; it.align = labelAlign; Object.assign(it, labelOpts); }
+  if (it.k === "label") { it.text = cleanLabelText($("labelText").value) || it.text; it.size = S.path.lsize; it.glow = S.path.lglow; it.calm = S.path.lcalm; it.shadow = S.path.lshadow; it.style = labelStyle; it.lineGap = S.path.lgap; it.align = labelAlign; Object.assign(it, labelOpts); }
   else it.size = S.path.msize;
   drawMarks();
 }
@@ -3497,6 +3527,11 @@ stage.addEventListener("pointerdown", e => {
   flatTarget = null;
   painting = true;
   [lastX, lastY] = toGrid(e);
+  if (tool === "path" && fmtBrush) {
+    const n = itemHit(lastX, lastY);
+    if (n >= 0) { snapshot("Paste style"); if (pasteFormat(items[n])) { selItem = n; syncItemPanel(); drawMarks(); } }
+    painting = false; return;
+  }
   if (tool === "path") {
     if (pathMode === "erase") {
       if (erasePaths(lastX, lastY, S.path.size)) drawPaths();
@@ -3504,7 +3539,7 @@ stage.addEventListener("pointerdown", e => {
     } else if (pathMode === "major" || pathMode === "minor" || pathMode === "label") {
       const n = itemHit(lastX, lastY);
       if (n >= 0) { selItem = n; dragItem = { dx: items[n].x - lastX, dy: items[n].y - lastY }; }
-      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: cleanLabelText($("labelText").value) || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow, align: labelAlign, calm: S.path.lcalm, shadow: S.path.lshadow, ...labelOpts }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
+      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: cleanLabelText($("labelText").value) || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow, align: labelAlign, calm: S.path.lcalm, shadow: S.path.lshadow, ...labelOpts, lineGap: S.path.lgap }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       else { items.push({ k: "medal", kind: pathMode, x: lastX, y: lastY, size: S.path.msize, look: { ...medalStyle[pathMode] } }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       syncItemPanel(); drawMarks();
     }
@@ -3614,6 +3649,7 @@ function setBusyUI(on) {
   for (const id of ["ageBtn", "undoBtn", "fileBtn", "ageAllBtn"]) $(id).disabled = on;
 }
 function setTool(t) {
+  if (typeof fmtBrush !== "undefined" && fmtBrush && t !== "path") setFmtBrush(false); // the style brush belongs to the Roads tool
   if (t === "volcano" && tool === "lava") t = "lava"; // the Volcano button keeps you in lava painting until you switch back
   if (t === tool && !$("app").classList.contains("nopanel")) { $("app").classList.add("nopanel"); layout(); return; }
   tool = t;
@@ -3698,7 +3734,7 @@ document.querySelectorAll(".sl").forEach(el => {
   inp.oninput = () => { S[t][k] = +inp.value; show(); if (k === "tone" && view === "map" && !busy) renderMap(); };
   if (k === "lakes" || k === "detail") inp.onchange = () => { if (busy) return; compose(true); syncAged(false); render(); };
   if (t === "select") inp.onchange = () => applySelection(k);
-  if (k === "msize" || k === "lsize" || k === "lglow" || k === "lcalm" || k === "lshadow") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot(items[selItem].k === "label" ? "Edit label" : "Edit medallion"); }); }
+  if (k === "msize" || k === "lsize" || k === "lglow" || k === "lcalm" || k === "lshadow" || k === "lgap") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot(items[selItem].k === "label" ? "Edit label" : "Edit medallion"); }); }
   if (k === "dunes") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "drift") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "texture") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
@@ -3748,6 +3784,13 @@ window.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && k === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
   if (e.ctrlKey && k === "y") { e.preventDefault(); doRedo(); return; }
   if ((e.metaKey || e.ctrlKey) && k === "s") { e.preventDefault(); saveMap(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (k === "c" || k === "v") && tool === "path" && items[selItem]) { // copy or paste a style
+    e.preventDefault();
+    if (k === "c") { copyFormat(items[selItem]); setStatus("Style copied. Ctrl+Shift+V pastes it onto the selected item, or use Paint style."); }
+    else if (fmtCopy) { snapshot("Paste style"); if (pasteFormat(items[selItem])) { syncItemPanel(); drawMarks(); } }
+    return;
+  }
+  if (k === "escape" && fmtBrush) { setFmtBrush(false); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (k === " ") { e.preventDefault(); if (!spaceDown) { spaceDown = true; stage.classList.add("panning"); $("brush").style.display = "none"; } return; }
   if (k === "=" || k === "+") { zoomBy(1.25); return; }
