@@ -58,6 +58,20 @@
   .mixrow input{width:100%}
   .mixrow.off{opacity:.45;pointer-events:none}
   .ib{display:inline-flex;align-items:center;gap:6px}
+  #layerList{display:flex;flex-direction:column;gap:3px;margin:2px 0 6px}
+  .lyr{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:7px;border:1px solid transparent;cursor:pointer;font-size:13px;color:var(--muted)}
+  .lyr:hover{background:rgba(255,255,255,0.04)}
+  .lyr.act{border-color:rgba(217,163,91,0.7);background:rgba(217,163,91,0.08);color:var(--text)}
+  .lyr .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lyr .ct{font-size:11px;opacity:.6}
+  .lyr button{border:0;background:transparent;color:inherit;padding:2px 4px;border-radius:5px;line-height:0;cursor:pointer}
+  .lyr button:hover{background:rgba(255,255,255,0.08)}
+  .lyr.off .nm{text-decoration:line-through;opacity:.55}
+  .lyr input{flex:1;min-width:0;font:inherit;padding:2px 5px;border-radius:5px;border:1px solid var(--line,#3a3f46);background:#15181c;color:var(--text)}
+  .jsw{display:flex;gap:6px;align-items:center;margin:2px 0 8px}
+  .jsw button{width:24px;height:24px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer}
+  .jsw button.on{border-color:#e9c48a}
+  .jsw input[type=color]{width:30px;height:26px;border:0;background:transparent;padding:0}
   .ib .ico{width:15px;height:15px;flex:none;opacity:.9}
   .seg button{border:0;background:transparent;padding:5px 14px;border-radius:6px;color:var(--muted)}
   .seg button.on{background:#383d44;color:var(--text)}
@@ -348,9 +362,27 @@
     </div>
     <div class="opts" data-for="path" hidden>
       <h2>Roads and streams</h2><p class="sub">Draw a line. It's smoothed into natural curves and laid on the land. Roads and tracks cross water on bridges.</p>
-      <div class="seg full" id="pathMode"><button data-mode="road" class="on">Road</button><button data-mode="track">Track</button><button data-mode="stream">Stream</button><button data-mode="major">Major</button><button data-mode="minor">Minor</button><button data-mode="label">Label</button><button data-mode="erase">Erase</button></div>
+      <div class="seg full" id="pathMode"><button data-mode="road" class="on">Road</button><button data-mode="track">Track</button><button data-mode="stream">Stream</button><button data-mode="journey" title="A dotted line charting a journey">Journey</button><button data-mode="major">Major</button><button data-mode="minor">Minor</button><button data-mode="label">Label</button><button data-mode="erase">Erase</button></div>
+      <div id="journeyBox" style="display:none">
+        <label class="lbl">Line</label>
+        <div class="seg full" id="jStyle"><button data-v="dots" class="on">Dots</button><button data-v="dashes">Dashes</button><button data-v="dashdot">Dash-dot</button></div>
+        <label class="lbl">Colour</label>
+        <div class="jsw" id="jCol"><button data-v="#8a1c1c" style="background:#8a1c1c" title="Red ink" class="on"></button><button data-v="#1a1410" style="background:#1a1410" title="Black ink"></button><button data-v="#f4eee2" style="background:#f4eee2" title="White"></button><button data-v="#d9a84a" style="background:#d9a84a" title="Gold"></button><input type="color" id="jColPick" value="#8a1c1c" title="Your own colour"></div>
+        <div class="sl" data-tool="path" data-key="jwidth"></div>
+        <label class="lbl">End</label>
+        <div class="seg full" id="jEnd"><button data-v="none">Plain</button><button data-v="arrow" class="on">Arrow</button><button data-v="both">Start and arrow</button></div>
+      </div>
       <p class="sub" id="itemHint"></p>
       <div id="fmtRow" style="display:none;margin:-4px 0 12px"><button id="fmtBtn" class="ib" style="width:100%;justify-content:center" title="Copy the selected item's look, then click other labels or medallions to give them the same look. Esc to stop. Shortcuts: Ctrl+Shift+C to copy, Ctrl+Shift+V to paste onto the selected item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h13v5H4z"/><path d="M17 6.5h2.5V11H11v3"/><path d="M9.5 14h3v6.5h-3z"/></svg><span id="fmtTxt">Paint style</span></button></div>
+      <div id="layerBox">
+        <label class="lbl">Layers</label>
+        <div id="layerList"></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <button id="layerAdd" class="ib" title="Add a new layer and draw on it">+ Add layer</button>
+          <span id="layerMoveRow" style="display:none;font-size:12px;color:var(--muted)">Move selected to <select id="layerMove"></select></span>
+        </div>
+        <p class="sub" style="margin-top:6px">New roads, tracks, journeys, labels and medallions go on the highlighted layer. Click the eye to show or hide a layer; double-click a name to rename it. Hidden layers are left out of exports. Streams are part of the land, so they always show.</p>
+      </div>
       <div id="medalBox" style="display:none">
         <label class="lbl">Shape</label><div class="mgrid" id="mShape"></div>
         <label class="lbl">Emblem</label><div class="mgrid" id="mEmblem"></div>
@@ -499,6 +531,11 @@ let lavaMode = "fresh";
 // Roads, tracks and streams are lines, kept as points on the grid and drawn three times finer than the grid
 const PS = 3, PW = W * PS, PH = H * PS;
 let paths = [], pathMode = "road", curPath = null;
+// layers: everything drawn with the Roads tool (bar streams, which shape the land) belongs to one, and a layer can be hidden
+let mapLayers = [{ id: 1, name: "Base", on: true }], activeLayer = 1, layerNames = {};
+const layerOn = o => { const l = mapLayers.find(q => q.id === (o.L || 1)); return !l || l.on; };
+// journeys: dotted lines charting a route, drawn crisply over the map
+let journeyOpts = { js: "dots", col: "#8a1c1c", end: "arrow" };
 // medallions and labels: they sit on top of the map, in grid units, so they scale with it and export with it
 let items = [], selItem = -1, dragItem = null;
 const LABEL_STYLES = {
@@ -567,7 +604,7 @@ const D = new Float32Array(N); // ageing: how much the weather has changed each 
 const S = {
   land: { size: 45, strength: 60, feather: 70, coast: 50, lakes: 50, depth: 50, detail: 50 },
   sculpt: { size: 30, strength: 50, feather: 70, sh: 600 },
-  path: { size: 6, strength: 100, feather: 0, msize: 100, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0, lgap: 50 },
+  path: { size: 6, strength: 100, feather: 0, msize: 100, jwidth: 40, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0, lgap: 50 },
   select: { lift: 0, rough: 50, jag: 0, ldepth: 50, fdens: 100 },
   height: { size: 45, strength: 60, feather: 70, rough: 50, tone: 10, dunes: 50 },
   lava: { size: 12, strength: 80, feather: 60 },
@@ -584,6 +621,7 @@ const SPEC = {
   dunes: ["Dunes", 0, 100, "Wind-shaped dunes on sand plains away from the beach, seen as you zoom in: flat sand at 0, big rolling dunes at 100"],
   detail: ["Coastline detail", 0, 100, "How finely broken every coastline is, across the whole map: smooth, clean shores at 0, finely jagged with tiny inlets and points at 100. Coast roughness still sets the bigger headlands and coves where you paint it"],
   msize: ["Size", 50, 250, "How big the medallion is"],
+  jwidth: ["Line width", 10, 100, "How thick the journey line is"],
   lsize: ["Text size", 2, 48, "How big the label is, measured against the map, so it scales with zoom and exports"],
   lglow: ["Glow", 0, 100, "The soft haze behind the lettering that keeps it readable on busy ground: 0 for none, 50 standard, 100 strongest"],
   lcalm: ["Calm", 0, 100, "Quietens the land right behind the lettering: flattens the shading, shadows and fine texture, and softens the contrast"],
@@ -2749,8 +2787,8 @@ function strokeOne(c, pa, sc, wScale) {
 function drawPaths() {
   pctx.globalCompositeOperation = "source-over"; pctx.fillStyle = "#000"; pctx.fillRect(0, 0, PW, PH);
   pctx.globalCompositeOperation = "lighter"; pctx.lineCap = "round"; pctx.lineJoin = "round";
-  for (const pa of paths) strokeOne(pctx, pa, PS, 1);
-  if (curPath) strokeOne(pctx, curPath, PS, 1);
+  for (const pa of paths) if (pa.t !== "journey" && (pa.t === "stream" || layerOn(pa))) strokeOne(pctx, pa, PS, 1);
+  if (curPath && curPath.t !== "journey") strokeOne(pctx, curPath, PS, 1);
   if (GL) GL.uploadPaths();
 }
 function rasterStreams() { // streams on the grid, so they carve their channels and feed the rivers
@@ -2765,12 +2803,13 @@ function erasePaths(x, y, R) {
   const out = [];
   const keep = c => c.length > 1 && Math.hypot(c[c.length - 1][0] - c[0][0], c[c.length - 1][1] - c[0][1]) > 2; // drop crumbs too short to see
   for (const pa of paths) {
+    if (pa.t !== "stream" && !layerOn(pa)) { out.push(pa); continue; } // hidden layers are safe from the eraser
     let cur = [];
     for (const q of pa.pts) {
-      if (Math.hypot(q[0] - x, q[1] - y) < R) { if (keep(cur)) out.push({ t: pa.t, pts: cur }); cur = []; }
+      if (Math.hypot(q[0] - x, q[1] - y) < R) { if (keep(cur)) out.push({ ...pa, pts: cur }); cur = []; }
       else cur.push(q);
     }
-    if (keep(cur)) out.push({ t: pa.t, pts: cur });
+    if (keep(cur)) out.push({ ...pa, pts: cur });
   }
   const changed = out.length !== paths.length || out.some((pa, k) => pa.pts.length !== paths[k].pts.length);
   paths = out; return changed;
@@ -2986,6 +3025,7 @@ function itemHit(gx, gy) {
   const mc = $("markCan").getContext("2d");
   for (let n = items.length - 1; n >= 0; n--) {
     const it = items[n];
+    if (!layerOn(it)) continue;
     if (it.k === "medal") { if (Math.hypot(gx - it.x, gy - it.y) < MEDAL_R[it.kind] * it.size / 100 * 1.2) return n; }
     else {
       const st = LABEL_STYLES[it.style] || LABEL_STYLES.classic;
@@ -2996,9 +3036,45 @@ function itemHit(gx, gy) {
   }
   return -1;
 }
+// journeys: dotted lines, drawn at k pixels per grid point, with a soft edge so they read on any ground
+function drawJourney(g, pa, k, ox, oy) {
+  const P = pa.pts; if (P.length < 2) return;
+  const w = (0.5 + (pa.w == null ? 40 : pa.w) / 100 * 3.5) * k, col = pa.col || "#8a1c1c";
+  const n = parseInt(col.slice(1), 16), lum = (((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255;
+  g.save(); g.lineJoin = "round";
+  g.shadowColor = lum < 0.55 ? "rgba(248,240,222,0.85)" : "rgba(10,8,6,0.8)"; g.shadowBlur = w * 1.6;
+  const js = pa.js || "dots";
+  if (js === "dots") { g.lineCap = "round"; g.setLineDash([0.01, w * 2.6]); }
+  else if (js === "dashes") { g.lineCap = "round"; g.setLineDash([w * 2.6, w * 2.4]); }
+  else { g.lineCap = "round"; g.setLineDash([w * 3, w * 2.1, 0.01, w * 2.1]); }
+  g.strokeStyle = col; g.lineWidth = js === "dots" ? w * 1.25 : w;
+  g.beginPath(); g.moveTo(ox + P[0][0] * k, oy + P[0][1] * k);
+  for (let q = 1; q < P.length; q++) g.lineTo(ox + P[q][0] * k, oy + P[q][1] * k);
+  g.stroke(); g.setLineDash([]);
+  const end = pa.end || "arrow";
+  if (end !== "none" && P.length > 1) { // an arrowhead pointing the way the travellers went
+    const L = P[P.length - 1]; let B = P[P.length - 2];
+    for (let q = P.length - 2; q >= 0; q--) { B = P[q]; if (Math.hypot(L[0] - B[0], L[1] - B[1]) * k > w * 5) break; }
+    const a = Math.atan2(L[1] - B[1], L[0] - B[0]), x = ox + L[0] * k, y = oy + L[1] * k, s = w * 4.2;
+    g.fillStyle = col; g.beginPath(); g.moveTo(x + Math.cos(a) * s * 0.6, y + Math.sin(a) * s * 0.6);
+    g.lineTo(x + Math.cos(a + 2.5) * s, y + Math.sin(a + 2.5) * s); g.lineTo(x + Math.cos(a) * -s * 0.25, y + Math.sin(a) * -s * 0.25);
+    g.lineTo(x + Math.cos(a - 2.5) * s, y + Math.sin(a - 2.5) * s); g.closePath(); g.fill();
+  }
+  if (end === "both") { // a small ringed mark where the journey began
+    const x = ox + P[0][0] * k, y = oy + P[0][1] * k;
+    g.fillStyle = col; g.beginPath(); g.arc(x, y, w * 1.5, 0, 6.2832); g.fill();
+    g.shadowBlur = 0; g.strokeStyle = col; g.lineWidth = w * 0.6; g.beginPath(); g.arc(x, y, w * 2.7, 0, 6.2832); g.stroke();
+  }
+  g.restore();
+}
+function drawJourneys(g, k, ox, oy) {
+  for (const pa of paths) if (pa.t === "journey" && layerOn(pa)) drawJourney(g, pa, k, ox, oy);
+  if (curPath && curPath.t === "journey") drawJourney(g, curPath, k, ox, oy);
+}
 // everything is drawn at k pixels per grid point, offset by (ox, oy)
 function drawItems(g, k, ox, oy, showSel) {
   items.forEach((it, n) => {
+    if (!layerOn(it)) return;
     const x = ox + it.x * k, y = oy + it.y * k;
     if (it.k === "medal") drawMedal(g, x, y, MEDAL_R[it.kind] * it.size / 100 * k, medalLook(it));
     else {
@@ -3018,10 +3094,12 @@ function drawMarks() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (view === "map" && $("barOnExport").checked) drawScaleBar(g, r.width / W, r.left - main.left, r.top - main.top);
   $("scalebar").style.display = view === "map" && $("barOnExport").checked ? "none" : "";
+  drawJourneys(g, r.width / W, r.left - main.left, r.top - main.top);
   if (!items.length) return;
   drawItems(g, r.width / W, r.left - main.left, r.top - main.top, tool === "path");
 }
 function syncItemPanel() {
+  syncLayerUI();
   const it = items[selItem], isL = pathMode === "label" || (it && it.k === "label"), isM = pathMode === "major" || pathMode === "minor" || (it && it.k === "medal");
   $("labelBox").style.display = isL ? "" : "none";
   $("fmtRow").style.display = isL || isM || fmtBrush ? "" : "none"; syncFmtUI();
@@ -3405,7 +3483,7 @@ function stepLabel() {
     case "lava": return lavaMode === "erase" ? "Erase lava" : lavaMode === "tube" ? "Draw lava tube" : "Paint " + lavaMode + " lava";
     case "sculpt": return "Sculpt " + sculptMode;
     case "age": return "Age brush";
-    case "path": return { road: "Draw road", track: "Draw track", stream: "Draw stream", erase: "Erase lines", major: "Major medallion", minor: "Minor medallion", label: "Label" }[pathMode] || "Draw";
+    case "path": return { road: "Draw road", track: "Draw track", stream: "Draw stream", journey: "Draw journey", erase: "Erase lines", major: "Major medallion", minor: "Minor medallion", label: "Label" }[pathMode] || "Draw";
     default: return "Change";
   }
 }
@@ -3420,10 +3498,10 @@ function snapshot(label) {
 function applyStep(st, dir) {
   for (const q of st.tiles) { const d = dir < 0 ? q.before : q.after; tilePut(histLayers[q.l], q.tx, q.ty, d); tilePut(histBase[q.l], q.tx, q.ty, d); }
   const m = JSON.parse(dir < 0 ? st.mb : st.ma);
-  volcanoes = m.V; paths = m.P; items = m.IT; weathered = !!m.Wt; aged = !!m.Ag; ageMix = m.Am == null ? 1 : m.Am; histMeta = dir < 0 ? st.mb : st.ma;
+  volcanoes = m.V; paths = m.P; items = m.IT; reviveLayers(); weathered = !!m.Wt; aged = !!m.Ag; ageMix = m.Am == null ? 1 : m.Am; histMeta = dir < 0 ? st.mb : st.ma;
 }
 function afterHistory(msg) {
-  climDirty = true; selV = -1; selItem = -1;
+  climDirty = true; selV = -1; selItem = -1; syncLayerUI();
   if (typeof drawMarks === "function") { syncItemPanel(); drawMarks(); }
   drawPaths(); rasterStreams(); syncVolcanoPanel(); drawVolMarks();
   compose(true); syncAged(false); render(); syncHistUI(); if (selItem >= items.length) selItem = -1; syncItemPanel(); setStatus(msg);
@@ -3532,11 +3610,12 @@ function strokeTo(x, y) {
   if (tool === "age") { lastX = x; lastY = y; return; } // the age brush works continuously where it is
   if (tool === "path") {
     if (dragItem && items[selItem]) { items[selItem].x = x + dragItem.dx; items[selItem].y = y + dragItem.dy; drawMarks(); lastX = x; lastY = y; return; }
-    if (pathMode === "erase") { if (erasePaths(x, y, S.path.size)) { drawPaths(); if (view === "paint") renderPaint(); } const n = itemHit(x, y); if (n >= 0) { items.splice(n, 1); selItem = -1; drawMarks(); } return; }
+    if (pathMode === "erase") { if (erasePaths(x, y, S.path.size)) { drawPaths(); drawMarks(); if (view === "paint") renderPaint(); } const n = itemHit(x, y); if (n >= 0) { items.splice(n, 1); selItem = -1; drawMarks(); } return; }
     if (!curPath) return;
     const l = curPath.pts[curPath.pts.length - 1];
     if (Math.hypot(x - l[0], y - l[1]) < 0.8) return;
     curPath.pts.push([x, y]);
+    if (curPath.t === "journey") { drawMarks(); lastX = x; lastY = y; return; }
     // draw just the new piece, and send only that corner of the picture to the graphics card
     pctx.globalCompositeOperation = "lighter"; pctx.lineCap = "round"; pctx.lineJoin = "round";
     strokeOne(pctx, { t: curPath.t, pts: [l, [x, y]] }, PS, 1);
@@ -3593,11 +3672,16 @@ stage.addEventListener("pointerdown", e => {
     } else if (pathMode === "major" || pathMode === "minor" || pathMode === "label") {
       const n = itemHit(lastX, lastY);
       if (n >= 0) { selItem = n; dragItem = { dx: items[n].x - lastX, dy: items[n].y - lastY }; }
-      else if (pathMode === "label") { items.push({ k: "label", x: lastX, y: lastY, text: cleanLabelText($("labelText").value) || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow, align: labelAlign, calm: S.path.lcalm, shadow: S.path.lshadow, ...labelOpts, lineGap: S.path.lgap }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
-      else { items.push({ k: "medal", kind: pathMode, x: lastX, y: lastY, size: S.path.msize, look: { ...medalStyle[pathMode] } }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
+      else if (!layerVisible(activeLayer)) { painting = false; setStatus("That layer is hidden. Show it (the eye) to add to it."); return; }
+      else if (pathMode === "label") { items.push({ k: "label", L: activeLayer, x: lastX, y: lastY, text: cleanLabelText($("labelText").value) || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow, align: labelAlign, calm: S.path.lcalm, shadow: S.path.lshadow, ...labelOpts, lineGap: S.path.lgap }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
+      else { items.push({ k: "medal", L: activeLayer, kind: pathMode, x: lastX, y: lastY, size: S.path.msize, look: { ...medalStyle[pathMode] } }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       syncItemPanel(); drawMarks();
     }
-    else { curPath = { t: pathMode, pts: [[lastX, lastY]] }; }
+    else {
+      if (!layerVisible(activeLayer)) { painting = false; setStatus("That layer is hidden. Show it (the eye) to draw on it."); return; }
+      curPath = { t: pathMode, pts: [[lastX, lastY]], L: activeLayer };
+      if (pathMode === "journey") Object.assign(curPath, { js: journeyOpts.js, col: journeyOpts.col, end: journeyOpts.end, w: S.path.jwidth });
+    }
     $("empty").style.display = "none"; return;
   }
   if (tool === "age") { if (!hasLand) { painting = false; setStatus("Paint some land first."); return; } if (view !== "map") setView("map"); startAge(); weathered = true; ageLoop(); }
@@ -3619,8 +3703,9 @@ const endStroke = () => {
   if (tool === "path") {
     if (dragItem) { dragItem = null; return; }
     let streams = pathMode === "erase";
+    const wasJ = curPath && curPath.t === "journey";
     if (curPath && curPath.pts.length > 1) { curPath.pts = smoothPts(curPath.pts); paths.push(curPath); streams = curPath.t === "stream"; }
-    curPath = null; drawPaths();
+    curPath = null; drawPaths(); if (wasJ || pathMode === "erase") drawMarks(); syncLayerUI();
     if (streams) { rasterStreams(); compose(true); syncAged(false); }
     render(); return;
   }
@@ -3756,7 +3841,65 @@ document.querySelectorAll("#sculptMode button").forEach(b => b.onclick = () => s
 document.querySelectorAll(".vmode button").forEach(b => b.onclick = () => { const t = b.dataset.vm; if (t === "lava") { selV = -1; syncVolcanoPanel(); } tool = ""; setTool(t); });
 function setLavaMode(m) { lavaMode = m; document.querySelectorAll("#lavaMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); }
 document.querySelectorAll("#lavaMode button").forEach(b => b.onclick = () => setLavaMode(b.dataset.mode));
-function setPathMode(m) { pathMode = m; selItem = -1; document.querySelectorAll("#pathMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); $("pathEr").style.display = m === "erase" ? "" : "none"; syncItemPanel(); drawMarks(); }
+// ---- layers panel ----
+function layerVisible(id) { const l = mapLayers.find(q => q.id === id); return !l || l.on; }
+function reviveLayers() { // an undo can bring back things whose layer was deleted: bring the layer back too
+  const used = new Set([...paths.filter(p => p.t !== "stream").map(p => p.L || 1), ...items.map(i => i.L || 1)]);
+  for (const id of used) if (!mapLayers.some(l => l.id === id)) mapLayers.push({ id, name: layerNames[id] || "Restored layer", on: true });
+}
+function layerCount(id) { return paths.filter(p => p.t !== "stream" && (p.L || 1) === id).length + items.filter(i => (i.L || 1) === id).length; }
+var EYE_ON = '<svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+var EYE_OFF = '<svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+var BIN = '<svg class="ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+function refreshLayers() { if (selItem >= 0 && !layerOn(items[selItem])) selItem = -1; drawPaths(); drawMarks(); syncItemPanel(); syncLayerUI(); if (view === "paint") renderPaint(); else render(); guideDirty = true; }
+function syncLayerUI() {
+  const box = $("layerList"); if (!box) return;
+  box.innerHTML = "";
+  mapLayers.forEach(l => {
+    const row = document.createElement("div"); row.className = "lyr" + (l.id === activeLayer ? " act" : "") + (l.on ? "" : " off");
+    row.title = "Click to draw on this layer. Double-click to rename.";
+    const eye = document.createElement("button"); eye.innerHTML = l.on ? EYE_ON : EYE_OFF; eye.title = l.on ? "Hide this layer" : "Show this layer";
+    eye.onclick = e => { e.stopPropagation(); l.on = !l.on; refreshLayers(); };
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = l.name;
+    const ct = document.createElement("span"); ct.className = "ct"; ct.textContent = layerCount(l.id) || "";
+    row.append(eye, nm, ct);
+    if (mapLayers.length > 1) {
+      const del = document.createElement("button"); del.innerHTML = BIN; del.title = "Delete this layer";
+      del.onclick = e => {
+        e.stopPropagation(); const n = layerCount(l.id);
+        if (n && !confirm(`Delete the layer "${l.name}" and the ${n} thing${n === 1 ? "" : "s"} on it? Undo brings them back.`)) return;
+        if (n) { snapshot("Delete layer"); paths = paths.filter(p => p.t === "stream" || (p.L || 1) !== l.id); items = items.filter(i => (i.L || 1) !== l.id); }
+        layerNames[l.id] = l.name; mapLayers = mapLayers.filter(q => q !== l);
+        if (activeLayer === l.id) activeLayer = mapLayers[0].id;
+        selItem = -1; refreshLayers(); if (n) histFlush();
+      };
+      row.append(del);
+    }
+    row.onclick = () => { activeLayer = l.id; box.querySelectorAll(".lyr").forEach(q => q.classList.toggle("act", q === row)); }; // no rebuild, so a double-click still lands on this row
+    row.ondblclick = () => {
+      const inp = document.createElement("input"); inp.value = l.name; nm.replaceWith(inp); inp.focus(); inp.select();
+      const done = ok => { if (ok && inp.value.trim()) { l.name = inp.value.trim().slice(0, 40); guideDirty = true; } syncLayerUI(); };
+      inp.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+      inp.onblur = () => done(true); inp.onclick = e => e.stopPropagation();
+    };
+    box.append(row);
+  });
+  const it = items[selItem], mv = $("layerMove");
+  $("layerMoveRow").style.display = it && mapLayers.length > 1 ? "" : "none";
+  if (it && mapLayers.length > 1) { mv.innerHTML = mapLayers.map(l => `<option value="${l.id}">${l.name.replace(/[<&]/g, c => c === "<" ? "&lt;" : "&amp;")}</option>`).join(""); mv.value = it.L || 1; }
+}
+$("layerAdd").onclick = () => {
+  const id = Math.max(0, ...mapLayers.map(l => l.id), ...Object.keys(layerNames).map(Number)) + 1;
+  mapLayers.push({ id, name: "Layer " + (mapLayers.length + 1), on: true }); activeLayer = id; guideDirty = true; syncLayerUI();
+};
+$("layerMove").onchange = () => { const it = items[selItem]; if (!it) return; snapshot("Move to layer"); it.L = +$("layerMove").value; histFlush(); refreshLayers(); };
+document.querySelectorAll("#jStyle button").forEach(b => b.onclick = () => { journeyOpts.js = b.dataset.v; document.querySelectorAll("#jStyle button").forEach(q => q.classList.toggle("on", q === b)); });
+document.querySelectorAll("#jEnd button").forEach(b => b.onclick = () => { journeyOpts.end = b.dataset.v; document.querySelectorAll("#jEnd button").forEach(q => q.classList.toggle("on", q === b)); });
+const setJCol = c => { journeyOpts.col = c; $("jColPick").value = c; document.querySelectorAll("#jCol button").forEach(q => q.classList.toggle("on", q.dataset.v === c)); };
+document.querySelectorAll("#jCol button").forEach(b => b.onclick = () => setJCol(b.dataset.v));
+$("jColPick").oninput = () => setJCol($("jColPick").value);
+syncLayerUI();
+function setPathMode(m) { pathMode = m; selItem = -1; $("journeyBox").style.display = m === "journey" ? "" : "none"; document.querySelectorAll("#pathMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); $("pathEr").style.display = m === "erase" ? "" : "none"; syncItemPanel(); drawMarks(); }
 document.querySelectorAll("#labelStyle button, #labelStyle2 button").forEach(b => b.onclick = () => setLabelStyle(b.dataset.ls));
 $("labelText").addEventListener("focus", () => { if (items[selItem]) snapshot("Edit label"); });
 $("labelText").addEventListener("input", () => {
@@ -3985,7 +4128,7 @@ $("newBtn").onclick = () => {
   snapshot("Start over");
   L.fill(0); T.fill(0); Rg.fill(128); Cg.fill(128); M.fill(0); D.fill(0); aged = false; weathered = false;
   SURF.forEach(a => a.fill(0)); Rn.fill(128); Cd.fill(128); Lk.fill(0); Ld.fill(128); Ip.fill(128); FoN.fill(0); FoB.fill(0); FoI.fill(0); FoX.fill(0); Gz.fill(0); SIp.fill(0); Sc.fill(0); SHp.fill(0); Jg.fill(0); LvT.fill(0); climDirty = true;
-  volcanoes = []; selV = -1; LvR.fill(0); LvF.fill(0); LvO.fill(0); LvA.fill(0); Tb.fill(0); TbH.fill(0); steamSrc = []; paths = []; curPath = null; items = []; selItem = -1; LiftA.fill(1); FoM.fill(128); clearSelection(); drawPaths(); rasterStreams(); if ($("markCan")) { syncItemPanel(); drawMarks(); } syncVolcanoPanel(); drawVolMarks();
+  volcanoes = []; selV = -1; LvR.fill(0); LvF.fill(0); LvO.fill(0); LvA.fill(0); Tb.fill(0); TbH.fill(0); steamSrc = []; paths = []; curPath = null; items = []; selItem = -1; mapLayers = [{ id: 1, name: "Base", on: true }]; activeLayer = 1; syncLayerUI(); LiftA.fill(1); FoM.fill(128); clearSelection(); drawPaths(); rasterStreams(); if ($("markCan")) { syncItemPanel(); drawMarks(); } syncVolcanoPanel(); drawVolMarks();
   compose(true); render();
   $("empty").style.display = "";
   setStatus("Started over with an empty sea. Undo brings the old map back.");
@@ -4031,7 +4174,7 @@ function askChoice(msg, labels) {
 function mapSettings() {
   return { sandTone: S.height.tone, natLakes: S.land.lakes, mapKm, natGlaciers: S.climate.glaciers, groundTexture: S.climate.texture, sun: { ...sun },
     natForests: S.forest.natural, dunes: S.height.dunes, frozenSeas: S.climate.frozen, iceDrift: S.climate.drift, coastDetail: S.land.detail,
-    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, aged, weathered, ageMix, scaleBar: { ...scaleOpts, show: $("barOnExport").checked } };
+    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, layers: mapLayers, activeLayer, aged, weathered, ageMix, scaleBar: { ...scaleOpts, show: $("barOnExport").checked } };
 }
 function previewPng() {
   const src = view === "map" && GL ? GL.canvas : canvas;
@@ -4104,6 +4247,8 @@ function applyMap(d, layers) {
   volcanoes = Array.isArray(d.volcanoes) ? d.volcanoes : []; selV = -1;
   paths = (Array.isArray(d.paths) ? d.paths : []).filter(pa => pa.pts && pa.pts.length > 1 && Math.hypot(pa.pts[pa.pts.length - 1][0] - pa.pts[0][0], pa.pts[pa.pts.length - 1][1] - pa.pts[0][1]) > 2); curPath = null; // leftover crumbs from erasing are dropped
   items = Array.isArray(d.items) ? d.items : []; selItem = -1;
+  mapLayers = Array.isArray(d.layers) && d.layers.length ? d.layers.map(l => ({ id: l.id | 0 || 1, name: String(l.name || "Layer"), on: l.on !== false })) : [{ id: 1, name: "Base", on: true }];
+  activeLayer = mapLayers.some(l => l.id === d.activeLayer) ? d.activeLayer : mapLayers[0].id; reviveLayers(); syncLayerUI();
   if (d.scaleBar) { const { show, ...rest } = d.scaleBar; Object.assign(scaleOpts, rest); $("barOnExport").checked = show !== false; syncScaleUI(); }
   aged = !!d.aged; if (!aged) D.fill(0); weathered = !!d.weathered; ageMix = d.ageMix == null ? 1 : d.ageMix;
   clearSelection(); drawPaths(); rasterStreams(); syncItemPanel(); drawMarks(); syncVolcanoPanel(); drawVolMarks();
@@ -4192,7 +4337,7 @@ async function exportImage(outW, label) {
   await nextFrame();
   try {
     const c = GL.exportCanvas(outW);
-    if (items.length) { const g = c.getContext("2d"); drawItems(g, c.width / W, 0, 0, false); }
+    { const g = c.getContext("2d"); drawJourneys(g, c.width / W, 0, 0); if (items.length) drawItems(g, c.width / W, 0, 0, false); }
     if ($("barOnExport").checked) drawScaleBar(c.getContext("2d"), c.width / W, 0, 0);
     const blob = await new Promise(r => c.toBlob(r, "image/png"));
     setStatus(label + " image ready (" + c.width + " × " + c.height + ").");
