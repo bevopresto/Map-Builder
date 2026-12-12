@@ -1,4 +1,4 @@
-// Bev's Map Builder — desktop shell (Windows first, Mac next).
+// Bev's Map Builder — desktop shell for Windows and Mac.
 // The map app itself is app/index.html, the same page as the browser version. This file gives it a
 // proper window, a native File menu, real Save / Save As to any folder (OneDrive included), Open Recent,
 // and double-click to open a .bevmap file.
@@ -6,7 +6,15 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron")
 const path = require("path");
 const fs = require("fs");
 let autoUpdater = null; try { ({ autoUpdater } = require("electron-updater")); } catch (e) {}
-let updateReady = null;
+let updateReady = null, macUpdate = null;
+// On a Mac without a paid Apple certificate, an app can't replace itself, so there the app offers the new version as a download instead
+const macDmg = v => "https://github.com/bevopresto/Map-Builder/releases/download/v" + v + "/MapBuilder-" + v + "-mac.dmg";
+function offerMacUpdate(v, ask) {
+  if (!ask) return;
+  dialog.showMessageBox(win, { type: "info", buttons: ["Download it", "Later"], defaultId: 0, cancelId: 1, message: "Version " + v + " of Bev's Map Builder is out",
+    detail: "You're on " + app.getVersion() + ". Download the new version, open it, and drag the app into Applications to replace this one. Your maps aren't touched." })
+    .then(r => { if (r.response === 0) shell.openExternal(macDmg(v)); });
+}
 
 const isMac = process.platform === "darwin";
 const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
@@ -73,6 +81,7 @@ function buildMenu() {
     { label: "View", submenu: [{ role: "togglefullscreen" }, { type: "separator" }, { role: "reload", label: "Reload the app" }] },
     { label: "Help", submenu: [
       ...(updateReady ? [{ label: "Restart to update to version " + updateReady, click: () => send("update-install") }, { type: "separator" }] : []),
+      ...(macUpdate ? [{ label: "Download version " + macUpdate + "…", click: () => shell.openExternal(macDmg(macUpdate)) }, { type: "separator" }] : []),
       { label: "Check for updates…", enabled: !!autoUpdater && app.isPackaged && !updateReady, click: () => { manualCheck = true; autoUpdater.checkForUpdates().catch(() => {}); } },
       { label: "Show update log", click: () => { if (fs.existsSync(LOG())) shell.showItemInFolder(LOG()); else dialog.showMessageBox(win, { type: "info", message: "No update log yet" }); } },
       { type: "separator" },
@@ -147,9 +156,15 @@ let manualCheck = false;
 function checkForUpdates() {
   if (!autoUpdater || !app.isPackaged) return;
   autoUpdater.logger = { info: (...a) => ulog("info", ...a), warn: (...a) => ulog("warn", ...a), error: (...a) => ulog("error", ...a), debug: () => {} };
-  autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoDownload = !isMac; autoUpdater.autoInstallOnAppQuit = !isMac;
   ulog("info", "App " + app.getVersion() + " started; checking for updates");
-  autoUpdater.on("update-available", info => { send("update-status", "Downloading version " + info.version + " of the app…"); if (manualCheck) { manualCheck = false; dialog.showMessageBox(win, { type: "info", message: "Version " + info.version + " is available", detail: "It's downloading now. You'll be told when it's ready to install." }); } });
+  autoUpdater.on("update-available", info => {
+    if (isMac) {
+      const first = macUpdate !== info.version; macUpdate = info.version; buildMenu();
+      send("update-status", "Version " + info.version + " is out. Help → Download version " + info.version + " gets it.");
+      offerMacUpdate(info.version, manualCheck || first); manualCheck = false; return;
+    }
+    send("update-status", "Downloading version " + info.version + " of the app…"); if (manualCheck) { manualCheck = false; dialog.showMessageBox(win, { type: "info", message: "Version " + info.version + " is available", detail: "It's downloading now. You'll be told when it's ready to install." }); } });
   autoUpdater.on("update-not-available", () => { if (manualCheck) { manualCheck = false; dialog.showMessageBox(win, { type: "info", message: "You're up to date", detail: "Bev's Map Builder " + app.getVersion() + " is the newest version." }); } });
   autoUpdater.on("update-downloaded", info => { updateReady = info.version; buildMenu(); send("update-ready", info.version); });
   autoUpdater.on("error", err => {
