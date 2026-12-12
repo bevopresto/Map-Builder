@@ -72,6 +72,10 @@
   .jsw button{width:24px;height:24px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer}
   .jsw button.on{border-color:#e9c48a}
   .jsw input[type=color]{width:30px;height:26px;border:0;background:transparent;padding:0}
+  .beatpick{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:2px 0 8px}
+  .beatpick button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px 4px;border-radius:8px;border:1px solid transparent;background:rgba(255,255,255,0.03);color:var(--muted);font-size:10.5px;cursor:pointer}
+  .beatpick button.on{border-color:rgba(217,163,91,0.8);background:rgba(217,163,91,0.1);color:var(--text)}
+  .beatpick canvas{width:28px;height:28px}
   .ib .ico{width:15px;height:15px;flex:none;opacity:.9}
   .seg button{border:0;background:transparent;padding:5px 14px;border-radius:6px;color:var(--muted)}
   .seg button.on{background:#383d44;color:var(--text)}
@@ -362,7 +366,7 @@
     </div>
     <div class="opts" data-for="path" hidden>
       <h2>Roads and streams</h2><p class="sub">Draw a line. It's smoothed into natural curves and laid on the land. Roads and tracks cross water on bridges.</p>
-      <div class="seg full" id="pathMode"><button data-mode="road" class="on">Road</button><button data-mode="track">Track</button><button data-mode="stream">Stream</button><button data-mode="journey" title="A dotted line charting a journey">Journey</button><button data-mode="major">Major</button><button data-mode="minor">Minor</button><button data-mode="label">Label</button><button data-mode="erase">Erase</button></div>
+      <div class="seg full" id="pathMode"><button data-mode="road" class="on">Road</button><button data-mode="track">Track</button><button data-mode="stream">Stream</button><button data-mode="journey" title="A dotted line charting a journey. Start on the end of one to carry it on">Journey</button><button data-mode="beat" title="Markers for story beats along a journey: stays, battles, discoveries and more">Beats</button><button data-mode="major">Major</button><button data-mode="minor">Minor</button><button data-mode="label">Label</button><button data-mode="erase">Erase</button></div>
       <div id="journeyBox" style="display:none">
         <label class="lbl">Line</label>
         <div class="seg full" id="jStyle"><button data-v="dots" class="on">Dots</button><button data-v="dashes">Dashes</button><button data-v="dashdot">Dash-dot</button></div>
@@ -371,6 +375,16 @@
         <div class="sl" data-tool="path" data-key="jwidth"></div>
         <label class="lbl">End</label>
         <div class="seg full" id="jEnd"><button data-v="none">Plain</button><button data-v="arrow" class="on">Arrow</button><button data-v="both">Start and arrow</button></div>
+      </div>
+      <div id="beatBox" style="display:none">
+        <label class="lbl">Marker</label>
+        <div class="beatpick" id="beatIcon"></div>
+        <label class="lbl">Colour</label>
+        <div class="jsw" id="bCol"><button data-v="#8a1c1c" style="background:#8a1c1c" title="Red ink" class="on"></button><button data-v="#1a1410" style="background:#1a1410" title="Black ink"></button><button data-v="#f4eee2" style="background:#f4eee2" title="White"></button><button data-v="#d9a84a" style="background:#d9a84a" title="Gold"></button><button data-v="#2f5f7a" style="background:#2f5f7a" title="Sea blue"></button><input type="color" id="bColPick" value="#8a1c1c" title="Your own colour"></div>
+        <div class="sl" data-tool="path" data-key="bsize"></div>
+        <div class="pickrow" id="beatNumRow" style="display:none"><label>Number <input type="number" id="beatNum" min="1" max="999" step="1" value="1" style="width:64px"></label></div>
+        <label class="lbl">Caption <span style="opacity:.6">(optional)</span></label>
+        <input type="text" id="beatText" maxlength="60" placeholder="e.g. Night at the Ferry Inn" style="width:100%;box-sizing:border-box">
       </div>
       <p class="sub" id="itemHint"></p>
       <div id="fmtRow" style="display:none;margin:-4px 0 12px"><button id="fmtBtn" class="ib" style="width:100%;justify-content:center" title="Copy the selected item's look, then click other labels or medallions to give them the same look. Esc to stop. Shortcuts: Ctrl+Shift+C to copy, Ctrl+Shift+V to paste onto the selected item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h13v5H4z"/><path d="M17 6.5h2.5V11H11v3"/><path d="M9.5 14h3v6.5h-3z"/></svg><span id="fmtTxt">Paint style</span></button></div>
@@ -536,8 +550,10 @@ let mapLayers = [{ id: 1, name: "Base", on: true }], activeLayer = 1, layerNames
 const layerOn = o => { const l = mapLayers.find(q => q.id === (o.L || 1)); return !l || l.on; };
 // journeys: dotted lines charting a route, drawn crisply over the map
 let journeyOpts = { js: "dots", col: "#8a1c1c", end: "arrow" };
+// story-beat markers placed along a journey
+let beatOpts = { icon: "num", col: "#8a1c1c" };
 // medallions and labels: they sit on top of the map, in grid units, so they scale with it and export with it
-let items = [], selItem = -1, dragItem = null;
+let items = [], selItem = -1, dragItem = null, e_alt = false; // hold Alt (Option) while dragging a beat to stop it snapping to the line
 const LABEL_STYLES = {
   classic: { font: "'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif", weight: "600", italic: false, caps: false, spacing: 0.02, fill: "#2a1f15", halo: "rgba(246,238,218,0.9)", glow: "rgba(244,236,214,0.8)" },
   region: { font: "'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif", weight: "500", italic: false, caps: true, spacing: 0.32, fill: "rgba(250,246,236,0.96)", halo: "rgba(20,16,12,0.7)", glow: "rgba(18,14,10,0.74)" },
@@ -604,7 +620,7 @@ const D = new Float32Array(N); // ageing: how much the weather has changed each 
 const S = {
   land: { size: 45, strength: 60, feather: 70, coast: 50, lakes: 50, depth: 50, detail: 50 },
   sculpt: { size: 30, strength: 50, feather: 70, sh: 600 },
-  path: { size: 6, strength: 100, feather: 0, msize: 100, jwidth: 40, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0, lgap: 50 },
+  path: { size: 6, strength: 100, feather: 0, msize: 100, jwidth: 40, bsize: 100, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0, lgap: 50 },
   select: { lift: 0, rough: 50, jag: 0, ldepth: 50, fdens: 100 },
   height: { size: 45, strength: 60, feather: 70, rough: 50, tone: 10, dunes: 50 },
   lava: { size: 12, strength: 80, feather: 60 },
@@ -622,6 +638,7 @@ const SPEC = {
   detail: ["Coastline detail", 0, 100, "How finely broken every coastline is, across the whole map: smooth, clean shores at 0, finely jagged with tiny inlets and points at 100. Coast roughness still sets the bigger headlands and coves where you paint it"],
   msize: ["Size", 50, 250, "How big the medallion is"],
   jwidth: ["Line width", 10, 100, "How thick the journey line is"],
+  bsize: ["Marker size", 40, 250, "How big the story-beat marker is"],
   lsize: ["Text size", 2, 48, "How big the label is, measured against the map, so it scales with zoom and exports"],
   lglow: ["Glow", 0, 100, "The soft haze behind the lettering that keeps it readable on busy ground: 0 for none, 50 standard, 100 strongest"],
   lcalm: ["Calm", 0, 100, "Quietens the land right behind the lettering: flattens the shading, shadows and fine texture, and softens the contrast"],
@@ -3021,12 +3038,13 @@ function syncAutoInk() {
   return changed;
 }
 const MEDAL_R = { major: 8, minor: 4.6 };
-function itemHit(gx, gy) {
+function itemHit(gx, gy, only) {
   const mc = $("markCan").getContext("2d");
   for (let n = items.length - 1; n >= 0; n--) {
     const it = items[n];
-    if (!layerOn(it)) continue;
+    if (!layerOn(it) || (only && it.k !== only)) continue;
     if (it.k === "medal") { if (Math.hypot(gx - it.x, gy - it.y) < MEDAL_R[it.kind] * it.size / 100 * 1.2) return n; }
+    else if (it.k === "beat") { if (Math.hypot(gx - it.x, gy - it.y) < BEAT_R * it.size / 100 * 1.25) return n; }
     else {
       const st = LABEL_STYLES[it.style] || LABEL_STYLES.classic;
       mc.font = `${st.italic ? "italic " : ""}${st.weight} ${it.size * (st.scale || 1)}px ${st.font}`;
@@ -3067,9 +3085,99 @@ function drawJourney(g, pa, k, ox, oy) {
   }
   g.restore();
 }
+// ---- story beats: a round badge in ink with a simple symbol, and an optional caption beside it ----
+const BEAT_KINDS = [["num", "Number"], ["camp", "Camp"], ["inn", "Stay"], ["battle", "Battle"], ["danger", "Danger"], ["find", "Discovery"], ["meet", "Meeting"], ["loss", "Loss"]];
+const BEAT_R = 6.5; // grid units at size 100
+function beatGlyph(g, kind, r, num, ink, bg) {
+  g.fillStyle = ink; g.strokeStyle = ink; g.lineCap = "round"; g.lineJoin = "round";
+  const P = pts => { g.beginPath(); pts.forEach(([a, b], i) => i ? g.lineTo(a * r, b * r) : g.moveTo(a * r, b * r)); g.closePath(); };
+  if (kind === "num") {
+    const t = String(num || 1); g.font = `700 ${r * (t.length > 2 ? 0.85 : t.length > 1 ? 1.05 : 1.3)}px Georgia, 'Times New Roman', serif`;
+    g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(t, 0, r * 0.07);
+  } else if (kind === "camp") {
+    P([[-0.62, 0.46], [0, -0.56], [0.62, 0.46]]); g.fill();
+    g.fillStyle = bg; P([[-0.17, 0.46], [0, 0.06], [0.17, 0.46]]); g.fill();
+  } else if (kind === "inn") {
+    P([[-0.64, -0.02], [0, -0.58], [0.64, -0.02]]); g.fill(); g.fillRect(-0.46 * r, -0.06 * r, 0.92 * r, 0.56 * r);
+    g.fillStyle = bg; g.fillRect(-0.11 * r, 0.16 * r, 0.22 * r, 0.34 * r);
+  } else if (kind === "battle") {
+    g.lineWidth = r * 0.14;
+    for (const s of [1, -1]) {
+      g.beginPath(); g.moveTo(-0.52 * s * r, -0.52 * r); g.lineTo(0.36 * s * r, 0.36 * r); g.stroke(); // blade
+      g.beginPath(); g.moveTo((0.14 * s - 0.0) * r, 0.42 * r); g.lineTo(0.42 * s * r, 0.14 * r); g.stroke(); // guard
+      g.beginPath(); g.moveTo(0.38 * s * r, 0.38 * r); g.lineTo(0.54 * s * r, 0.54 * r); g.stroke(); // grip
+    }
+  } else if (kind === "danger") {
+    P([[-0.11, -0.56], [0.11, -0.56], [0.06, 0.14], [-0.06, 0.14]]); g.fill();
+    g.beginPath(); g.arc(0, 0.4 * r, 0.12 * r, 0, 6.2832); g.fill();
+  } else if (kind === "find") {
+    const q = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, d = i % 2 ? 0.27 : 0.62; q.push([Math.cos(a) * d, Math.sin(a) * d + 0.04]); }
+    P(q); g.fill();
+  } else if (kind === "meet") {
+    const x0 = -0.56 * r, y0 = -0.44 * r, w = 1.12 * r, h = 0.7 * r, c = 0.2 * r;
+    g.beginPath(); g.moveTo(x0 + c, y0); g.arcTo(x0 + w, y0, x0 + w, y0 + h, c); g.arcTo(x0 + w, y0 + h, x0, y0 + h, c);
+    g.lineTo(-0.12 * r, y0 + h); g.lineTo(-0.34 * r, 0.56 * r); g.lineTo(-0.3 * r, y0 + h); g.arcTo(x0, y0 + h, x0, y0, c); g.arcTo(x0, y0, x0 + w, y0, c); g.closePath(); g.fill();
+  } else if (kind === "loss") {
+    g.beginPath(); g.arc(0, -0.1 * r, 0.44 * r, 0, 6.2832); g.fill(); g.fillRect(-0.24 * r, 0.12 * r, 0.48 * r, 0.38 * r);
+    g.fillStyle = bg; for (const s of [-1, 1]) { g.beginPath(); g.arc(0.17 * s * r, -0.1 * r, 0.12 * r, 0, 6.2832); g.fill(); }
+    g.fillRect(-0.03 * r, 0.24 * r, 0.06 * r, 0.26 * r); g.fillRect(-0.16 * r, 0.24 * r, 0.05 * r, 0.26 * r); g.fillRect(0.11 * r, 0.24 * r, 0.05 * r, 0.26 * r);
+  }
+}
+function drawBeat(g, x, y, r, it) {
+  const col = it.col || "#8a1c1c", n = parseInt(col.slice(1), 16);
+  const lum = (((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255, ink = lum < 0.6 ? "#fbf6ea" : "#1a1410";
+  g.save(); g.translate(x, y);
+  g.shadowColor = "rgba(0,0,0,0.55)"; g.shadowBlur = r * 0.6; g.shadowOffsetY = r * 0.12;
+  g.fillStyle = col; g.beginPath(); g.arc(0, 0, r, 0, 6.2832); g.fill();
+  g.shadowColor = "transparent"; g.lineWidth = r * 0.13; g.strokeStyle = lum < 0.6 ? "rgba(251,246,234,0.92)" : "rgba(26,20,16,0.85)";
+  g.beginPath(); g.arc(0, 0, r * 0.86, 0, 6.2832); g.stroke();
+  beatGlyph(g, it.icon || "num", r * 0.62, it.num, ink, col);
+  g.restore();
+  if (it.text) { // caption to the right, in the fine-detail lettering
+    const px = r * 1.05; g.save(); g.font = `${px}px 'Map Atlas', Georgia, serif`; g.textBaseline = "middle"; g.textAlign = "left";
+    try { g.letterSpacing = (px * 0.06) + "px"; } catch (e) {}
+    g.shadowColor = "rgba(0,0,0,0.9)"; g.shadowBlur = px * 0.35; g.fillStyle = "#f6efdf";
+    g.fillText(it.text, x + r * 1.35, y + px * 0.05); g.shadowBlur = px * 0.15; g.fillText(it.text, x + r * 1.35, y + px * 0.05); g.restore();
+  }
+}
+// the nearest point on a visible journey line, if one is within reach (grid units)
+function journeySnap(x, y, reach) {
+  let best = null, bd = reach;
+  for (const pa of paths) {
+    if (pa.t !== "journey" || !layerOn(pa)) continue;
+    const P = pa.pts;
+    for (let i = 1; i < P.length; i++) {
+      const ax = P[i - 1][0], ay = P[i - 1][1], dx = P[i][0] - ax, dy = P[i][1] - ay, l2 = dx * dx + dy * dy || 1e-9;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)), qx = ax + dx * t, qy = ay + dy * t, d = Math.hypot(x - qx, y - qy);
+      if (d < bd) { bd = d; best = [qx, qy]; }
+    }
+  }
+  return best;
+}
+const gridPerPx = () => W / stage.getBoundingClientRect().width;
 function drawJourneys(g, k, ox, oy) {
   for (const pa of paths) if (pa.t === "journey" && layerOn(pa)) drawJourney(g, pa, k, ox, oy);
   if (curPath && curPath.t === "journey") drawJourney(g, curPath, k, ox, oy);
+  if (g.canvas.id === "markCan" && tool === "path" && pathMode === "journey" && !curPath) { // handles on each end you can carry on from
+    g.save(); g.lineWidth = 1.5;
+    for (const pa of paths) if (pa.t === "journey" && layerOn(pa) && (pa.L || 1) === activeLayer && pa.pts.length > 1)
+      for (const q of [pa.pts[0], pa.pts[pa.pts.length - 1]]) {
+        g.beginPath(); g.arc(ox + q[0] * k, oy + q[1] * k, 6, 0, 6.2832); g.fillStyle = "rgba(255,248,232,0.85)"; g.fill(); g.strokeStyle = "rgba(217,163,91,1)"; g.stroke();
+      }
+    g.restore();
+  }
+}
+// a journey end near (x, y) on the active layer, so a new stroke can carry it on
+function journeyEndAt(x, y) {
+  const reach = 9 * gridPerPx();
+  let best = null, bd = reach;
+  paths.forEach((pa, i) => {
+    if (pa.t !== "journey" || !layerOn(pa) || (pa.L || 1) !== activeLayer || pa.pts.length < 2) return;
+    const a = pa.pts[0], b = pa.pts[pa.pts.length - 1], da = Math.hypot(x - a[0], y - a[1]), db = Math.hypot(x - b[0], y - b[1]);
+    if (db < bd) { bd = db; best = { i, atStart: false }; }
+    if (da < bd) { bd = da; best = { i, atStart: true }; }
+  });
+  return best;
 }
 // everything is drawn at k pixels per grid point, offset by (ox, oy)
 function drawItems(g, k, ox, oy, showSel) {
@@ -3077,6 +3185,10 @@ function drawItems(g, k, ox, oy, showSel) {
     if (!layerOn(it)) return;
     const x = ox + it.x * k, y = oy + it.y * k;
     if (it.k === "medal") drawMedal(g, x, y, MEDAL_R[it.kind] * it.size / 100 * k, medalLook(it));
+    else if (it.k === "beat") {
+      const r = BEAT_R * it.size / 100 * k; drawBeat(g, x, y, r, it);
+      if (showSel && n === selItem) { g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 4, 0, 6.2832); g.stroke(); g.restore(); }
+    }
     else {
       const [w, px, nl, lh, ex] = drawLabel(g, x, y, it, k), hh = px * 0.65 + (nl - 1) * lh / 2 + ex;
       if (showSel && n === selItem) { g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.strokeRect(x - w / 2 - 4, y - hh, w + 8, hh * 2); g.restore(); }
@@ -3102,31 +3214,65 @@ function syncItemPanel() {
   syncLayerUI();
   const it = items[selItem], isL = pathMode === "label" || (it && it.k === "label"), isM = pathMode === "major" || pathMode === "minor" || (it && it.k === "medal");
   $("labelBox").style.display = isL ? "" : "none";
-  $("fmtRow").style.display = isL || isM || fmtBrush ? "" : "none"; syncFmtUI();
+  $("fmtRow").style.display = isL || isM || pathMode === "beat" || (it && it.k === "beat") || fmtBrush ? "" : "none"; syncFmtUI();
   $("medalBox").style.display = isM && !isL ? "" : "none";
+  const isB = pathMode === "beat" || (it && it.k === "beat");
+  $("beatBox").style.display = isB && !isL && !isM ? "" : "none";
+  if (it && it.k === "beat") { beatOpts.icon = it.icon; beatOpts.col = it.col; S.path.bsize = it.size; $("beatText").value = it.text || ""; $("beatNum").value = it.num || 1; }
+  if (isB) syncBeatUI();
   if (it) {
     if (it.k === "label") { const o = labelOpt(it); $("labelText").value = it.text; S.path.lsize = it.size; S.path.lglow = it.glow == null ? 50 : it.glow; S.path.lcalm = o.calm; S.path.lshadow = o.shadow; S.path.lgap = o.lineGap; for (const key in labelOpts) labelOpts[key] = o[key]; setLabelStyle(it.style, true); setLabelAlign(it.align || "center", true); }
-    else S.path.msize = it.size;
+    else if (it.k === "medal") S.path.msize = it.size;
     syncSliders();
   }
   if (isM && !isL) syncMedalUI();
   if (isL) syncLabelOptsUI();
-  $("itemHint").textContent = it ? "Editing the selected " + (it.k === "label" ? "label" : "medallion") + ". Drag it to move it, or press Delete to remove it." :
-    pathMode === "label" ? "Type the name, choose a style, then click the map to place it." : pathMode === "major" || pathMode === "minor" ? "Click the map to place a medallion." : "";
+  $("itemHint").textContent = it ? "Editing the selected " + itemName(it) + ". Drag it to move it" + (it.k === "beat" ? " (it clings to a journey line; hold Alt / Option to stop that)" : "") + ", or press Delete to remove it." :
+    pathMode === "label" ? "Type the name, choose a style, then click the map to place it." : pathMode === "major" || pathMode === "minor" ? "Click the map to place a medallion." :
+    pathMode === "beat" ? "Pick a marker, then click on a journey line to place it. Numbered markers count up by themselves." :
+    pathMode === "journey" ? "Draw a journey. To carry one on, start your stroke on the round handle at either end." : "";
 }
+const itemName = it => it.k === "label" ? "label" : it.k === "beat" ? "story beat" : "medallion";
+// ---- story beat options ----
+function nextBeatNum() { let m = 0; for (const i of items) if (i.k === "beat" && i.icon === "num" && (i.L || 1) === activeLayer) m = Math.max(m, i.num || 0); return m + 1; }
+function syncBeatUI() {
+  document.querySelectorAll("#beatIcon button").forEach(b => b.classList.toggle("on", b.dataset.v === beatOpts.icon));
+  document.querySelectorAll("#bCol button").forEach(q => q.classList.toggle("on", q.dataset.v === beatOpts.col)); $("bColPick").value = beatOpts.col;
+  const it = items[selItem]; $("beatNumRow").style.display = it && it.k === "beat" && it.icon === "num" ? "" : "none";
+  paintBeatPicks();
+}
+function paintBeatPicks() {
+  document.querySelectorAll("#beatIcon canvas").forEach(c => {
+    const d = 2, g = c.getContext("2d"); c.width = 28 * d; c.height = 28 * d; g.clearRect(0, 0, c.width, c.height);
+    drawBeat(g, 14 * d, 14 * d, 11 * d, { icon: c.dataset.v, col: beatOpts.col, num: 1 });
+  });
+}
+function editBeat(fn) { const it = items[selItem]; if (it && it.k === "beat") { snapshot("Edit story beat"); fn(it); drawMarks(); } }
+$("beatIcon").innerHTML = BEAT_KINDS.map(([v, n]) => `<button data-v="${v}" title="${n}"><canvas data-v="${v}"></canvas>${n}</button>`).join("");
+document.querySelectorAll("#beatIcon button").forEach(b => b.onclick = () => { beatOpts.icon = b.dataset.v; editBeat(it => { it.icon = beatOpts.icon; if (it.icon === "num" && !it.num) it.num = nextBeatNum(); }); syncBeatUI(); });
+const setBCol = c => { beatOpts.col = c; editBeat(it => it.col = c); syncBeatUI(); };
+document.querySelectorAll("#bCol button").forEach(b => b.onclick = () => setBCol(b.dataset.v));
+$("bColPick").oninput = () => setBCol($("bColPick").value);
+$("beatText").addEventListener("focus", () => { if (items[selItem] && items[selItem].k === "beat") snapshot("Edit story beat"); });
+$("beatText").oninput = () => { const it = items[selItem]; if (it && it.k === "beat") { it.text = $("beatText").value.trim().slice(0, 60); drawMarks(); } };
+$("beatText").addEventListener("keydown", e => e.stopPropagation());
+$("beatNum").oninput = () => editBeat(it => it.num = Math.max(1, Math.min(999, $("beatNum").value | 0)));
+$("beatNum").addEventListener("keydown", e => e.stopPropagation());
+document.fonts.load("20px 'Map Atlas'").then(paintBeatPicks).catch(() => {});
 // ---- the style brush: copy one label's or medallion's look and paint it onto others ----
 let fmtCopy = null, fmtBrush = false;
 const FMT_LABEL = ["style", "size", "glow", "calm", "shadow", "align", "bold", "ink", "fill", "edge", "lines", "lineStyle", "lineColor", "lineGap"];
 function copyFormat(it) {
   if (!it) return false;
   if (it.k === "label") { const o = labelOpt(it), d = {}; for (const key of FMT_LABEL) d[key] = o[key]; if (d.glow == null) d.glow = 50; if (!d.align) d.align = "center"; fmtCopy = { k: "label", d }; }
+  else if (it.k === "beat") fmtCopy = { k: "beat", d: { icon: it.icon, col: it.col, size: it.size } };
   else fmtCopy = { k: "medal", d: { kind: it.kind, size: it.size, look: { ...medalLook(it) } } };
   return true;
 }
 function pasteFormat(it) {
   if (!fmtCopy || !it) return false;
-  if (it.k !== fmtCopy.k) { setStatus("That style came from a " + (fmtCopy.k === "label" ? "label" : "medallion") + ", so it only goes onto " + (fmtCopy.k === "label" ? "labels." : "medallions.")); return false; }
-  const d = JSON.parse(JSON.stringify(fmtCopy.d)); delete it.autoLight; Object.assign(it, d); return true;
+  if (it.k !== fmtCopy.k) { setStatus("That style came from a " + itemName(fmtCopy) + ", so it only goes onto " + itemName(fmtCopy) + "s."); return false; }
+  const d = JSON.parse(JSON.stringify(fmtCopy.d)); if (it.k === "beat" && d.icon === "num" && !it.num) it.num = nextBeatNum(); delete it.autoLight; Object.assign(it, d); return true;
 }
 function setFmtBrush(on) {
   fmtBrush = on && !!fmtCopy; stage.classList.toggle("fmtbrush", fmtBrush); syncFmtUI();
@@ -3179,6 +3325,7 @@ function syncMedalUI(keepPicker) {
 function updateSelItem() {
   const it = items[selItem]; if (!it) return;
   if (it.k === "label") { it.text = cleanLabelText($("labelText").value) || it.text; it.size = S.path.lsize; it.glow = S.path.lglow; it.calm = S.path.lcalm; it.shadow = S.path.lshadow; it.style = labelStyle; it.lineGap = S.path.lgap; it.align = labelAlign; Object.assign(it, labelOpts); }
+  else if (it.k === "beat") it.size = S.path.bsize;
   else it.size = S.path.msize;
   drawMarks();
 }
@@ -3483,7 +3630,7 @@ function stepLabel() {
     case "lava": return lavaMode === "erase" ? "Erase lava" : lavaMode === "tube" ? "Draw lava tube" : "Paint " + lavaMode + " lava";
     case "sculpt": return "Sculpt " + sculptMode;
     case "age": return "Age brush";
-    case "path": return { road: "Draw road", track: "Draw track", stream: "Draw stream", journey: "Draw journey", erase: "Erase lines", major: "Major medallion", minor: "Minor medallion", label: "Label" }[pathMode] || "Draw";
+    case "path": return { road: "Draw road", track: "Draw track", stream: "Draw stream", journey: "Draw journey", beat: "Place story beat", erase: "Erase lines", major: "Major medallion", minor: "Minor medallion", label: "Label" }[pathMode] || "Draw";
     default: return "Change";
   }
 }
@@ -3609,7 +3756,11 @@ function climateBrush(cx, cy, o) {
 function strokeTo(x, y) {
   if (tool === "age") { lastX = x; lastY = y; return; } // the age brush works continuously where it is
   if (tool === "path") {
-    if (dragItem && items[selItem]) { items[selItem].x = x + dragItem.dx; items[selItem].y = y + dragItem.dy; drawMarks(); lastX = x; lastY = y; return; }
+    if (dragItem && items[selItem]) {
+      const it = items[selItem]; it.x = x + dragItem.dx; it.y = y + dragItem.dy;
+      if (it.k === "beat" && !e_alt) { const sn = journeySnap(it.x, it.y, 10 * gridPerPx()); if (sn) { it.x = sn[0]; it.y = sn[1]; } }
+      drawMarks(); lastX = x; lastY = y; return;
+    }
     if (pathMode === "erase") { if (erasePaths(x, y, S.path.size)) { drawPaths(); drawMarks(); if (view === "paint") renderPaint(); } const n = itemHit(x, y); if (n >= 0) { items.splice(n, 1); selItem = -1; drawMarks(); } return; }
     if (!curPath) return;
     const l = curPath.pts[curPath.pts.length - 1];
@@ -3669,18 +3820,32 @@ stage.addEventListener("pointerdown", e => {
     if (pathMode === "erase") {
       if (erasePaths(lastX, lastY, S.path.size)) drawPaths();
       const n = itemHit(lastX, lastY); if (n >= 0) { items.splice(n, 1); selItem = -1; drawMarks(); }
-    } else if (pathMode === "major" || pathMode === "minor" || pathMode === "label") {
-      const n = itemHit(lastX, lastY);
+    } else if (pathMode === "major" || pathMode === "minor" || pathMode === "label" || pathMode === "beat") {
+      const n = itemHit(lastX, lastY, pathMode === "beat" ? "beat" : null); // placing beats ignores labels underneath
       if (n >= 0) { selItem = n; dragItem = { dx: items[n].x - lastX, dy: items[n].y - lastY }; }
       else if (!layerVisible(activeLayer)) { painting = false; setStatus("That layer is hidden. Show it (the eye) to add to it."); return; }
       else if (pathMode === "label") { items.push({ k: "label", L: activeLayer, x: lastX, y: lastY, text: cleanLabelText($("labelText").value) || "Name", style: labelStyle, size: S.path.lsize, glow: S.path.lglow, align: labelAlign, calm: S.path.lcalm, shadow: S.path.lshadow, ...labelOpts, lineGap: S.path.lgap }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
+      else if (pathMode === "beat") {
+        const sn = journeySnap(lastX, lastY, 10 * gridPerPx()) || [lastX, lastY];
+        const it = { k: "beat", L: activeLayer, x: sn[0], y: sn[1], icon: beatOpts.icon, col: beatOpts.col, size: S.path.bsize, text: $("beatText").value.trim().slice(0, 60) };
+        if (it.icon === "num") it.num = nextBeatNum();
+        items.push(it); selItem = items.length - 1; dragItem = { dx: 0, dy: 0, fresh: true };
+      }
       else { items.push({ k: "medal", L: activeLayer, kind: pathMode, x: lastX, y: lastY, size: S.path.msize, look: { ...medalStyle[pathMode] } }); selItem = items.length - 1; dragItem = { dx: 0, dy: 0 }; }
       syncItemPanel(); drawMarks();
     }
     else {
       if (!layerVisible(activeLayer)) { painting = false; setStatus("That layer is hidden. Show it (the eye) to draw on it."); return; }
-      curPath = { t: pathMode, pts: [[lastX, lastY]], L: activeLayer };
-      if (pathMode === "journey") Object.assign(curPath, { js: journeyOpts.js, col: journeyOpts.col, end: journeyOpts.end, w: S.path.jwidth });
+      const cont = pathMode === "journey" ? journeyEndAt(lastX, lastY) : null;
+      if (cont) { // start on a journey's end to carry it on, in its own style
+        const pa = paths.splice(cont.i, 1)[0];
+        curPath = { ...pa, pts: cont.atStart ? pa.pts.slice().reverse() : pa.pts.slice() };
+        curPath.keep = curPath.pts.length; [lastX, lastY] = curPath.pts[curPath.pts.length - 1];
+        setStatus("Carrying on the journey");
+      } else {
+        curPath = { t: pathMode, pts: [[lastX, lastY]], L: activeLayer };
+        if (pathMode === "journey") Object.assign(curPath, { js: journeyOpts.js, col: journeyOpts.col, end: journeyOpts.end, w: S.path.jwidth });
+      }
     }
     $("empty").style.display = "none"; return;
   }
@@ -3692,7 +3857,7 @@ stage.addEventListener("pointerdown", e => {
 stage.addEventListener("pointermove", e => {
   if (panning) { panX = panning.px + e.clientX - panning.x; panY = panning.py + e.clientY - panning.y; layout(); return; }
   if (spaceDown) { $("brush").style.display = "none"; return; }
-  moveBrush(e);
+  moveBrush(e); e_alt = e.altKey;
   if (painting) { const [x, y] = toGrid(e); strokeTo(x, y); }
 });
 const endStroke = () => {
@@ -3701,10 +3866,15 @@ const endStroke = () => {
   painting = false;
   clearTimeout(histTimer); histTimer = setTimeout(histFlush, 0); // record the stroke as soon as it ends
   if (tool === "path") {
-    if (dragItem) { dragItem = null; return; }
+    if (dragItem) { const fresh = dragItem.fresh; dragItem = null; if (fresh) { selItem = -1; syncItemPanel(); drawMarks(); } return; } // a just-placed beat lets go, so the next pick sets up the next one
     let streams = pathMode === "erase";
     const wasJ = curPath && curPath.t === "journey";
-    if (curPath && curPath.pts.length > 1) { curPath.pts = smoothPts(curPath.pts); paths.push(curPath); streams = curPath.t === "stream"; }
+    if (curPath && curPath.keep) { // a carried-on journey: smooth only the new part, and keep the old part exactly as it was
+      const k0 = curPath.keep; delete curPath.keep;
+      if (curPath.pts.length > k0) { const tail = smoothPts(curPath.pts.slice(k0 - 1)); curPath.pts = curPath.pts.slice(0, k0 - 1).concat(tail); }
+      paths.push(curPath);
+    }
+    else if (curPath && curPath.pts.length > 1) { curPath.pts = smoothPts(curPath.pts); paths.push(curPath); streams = curPath.t === "stream"; }
     curPath = null; drawPaths(); if (wasJ || pathMode === "erase") drawMarks(); syncLayerUI();
     if (streams) { rasterStreams(); compose(true); syncAged(false); }
     render(); return;
@@ -3899,7 +4069,7 @@ const setJCol = c => { journeyOpts.col = c; $("jColPick").value = c; document.qu
 document.querySelectorAll("#jCol button").forEach(b => b.onclick = () => setJCol(b.dataset.v));
 $("jColPick").oninput = () => setJCol($("jColPick").value);
 syncLayerUI();
-function setPathMode(m) { pathMode = m; selItem = -1; $("journeyBox").style.display = m === "journey" ? "" : "none"; document.querySelectorAll("#pathMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); $("pathEr").style.display = m === "erase" ? "" : "none"; syncItemPanel(); drawMarks(); }
+function setPathMode(m) { pathMode = m; selItem = -1; $("journeyBox").style.display = m === "journey" ? "" : "none"; drawMarks(); document.querySelectorAll("#pathMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); $("pathEr").style.display = m === "erase" ? "" : "none"; syncItemPanel(); drawMarks(); }
 document.querySelectorAll("#labelStyle button, #labelStyle2 button").forEach(b => b.onclick = () => setLabelStyle(b.dataset.ls));
 $("labelText").addEventListener("focus", () => { if (items[selItem]) snapshot("Edit label"); });
 $("labelText").addEventListener("input", () => {
@@ -3927,11 +4097,11 @@ document.querySelectorAll(".sl").forEach(el => {
   el.innerHTML = `<label>${label} <span></span></label><input type="range" min="${min}" max="${max}">`;
   const inp = el.querySelector("input"), out = el.querySelector("span");
   inp.value = S[t][k];
-  const show = () => { out.textContent = k === "msize" ? inp.value + "%" : k === "lift" ? (inp.value > 0 ? "+" : "") + inp.value + "%" : k === "sh" ? (+inp.value).toLocaleString() + " m" : k === "strength" ? inp.value + "%" : k === "size" ? inp.value + " · " + fmtKm(inp.value * 2 * kmPerPt()) + " across" : k === "vh" ? (+inp.value).toLocaleString() + " m" : inp.value; };
+  const show = () => { out.textContent = k === "msize" || k === "bsize" ? inp.value + "%" : k === "lift" ? (inp.value > 0 ? "+" : "") + inp.value + "%" : k === "sh" ? (+inp.value).toLocaleString() + " m" : k === "strength" ? inp.value + "%" : k === "size" ? inp.value + " · " + fmtKm(inp.value * 2 * kmPerPt()) + " across" : k === "vh" ? (+inp.value).toLocaleString() + " m" : inp.value; };
   inp.oninput = () => { S[t][k] = +inp.value; show(); if (k === "tone" && view === "map" && !busy) renderMap(); };
   if (k === "lakes" || k === "detail") inp.onchange = () => { if (busy) return; compose(true); syncAged(false); render(); };
   if (t === "select") inp.onchange = () => applySelection(k);
-  if (k === "msize" || k === "lsize" || k === "lglow" || k === "lcalm" || k === "lshadow" || k === "lgap") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot(items[selItem].k === "label" ? "Edit label" : "Edit medallion"); }); }
+  if (k === "msize" || k === "bsize" || k === "lsize" || k === "lglow" || k === "lcalm" || k === "lshadow" || k === "lgap") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot("Edit " + itemName(items[selItem])); }); }
   if (k === "dunes") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "drift") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "texture") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
@@ -4005,7 +4175,7 @@ window.addEventListener("keydown", e => {
   else if (k === "r" && !e.metaKey && !e.ctrlKey) pickTool("path");
   else if (k === "q") pickTool("select");
   else if ((k === "delete" || k === "backspace") && tool === "volcano") { e.preventDefault(); removeVolcano(); }
-  else if ((k === "delete" || k === "backspace") && tool === "path" && selItem >= 0) { e.preventDefault(); snapshot("Delete " + (items[selItem].k === "label" ? "label" : "medallion")); items.splice(selItem, 1); selItem = -1; syncItemPanel(); drawMarks(); }
+  else if ((k === "delete" || k === "backspace") && tool === "path" && selItem >= 0) { e.preventDefault(); snapshot("Delete " + itemName(items[selItem])); items.splice(selItem, 1); selItem = -1; syncItemPanel(); drawMarks(); }
   else if (k === "h") pickTool("hand");
   else if (k === "tab") { e.preventDefault(); if (!busy) setView(view === "map" ? "paint" : "map"); }
   else if (k === "[" || k === "]") {
