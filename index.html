@@ -383,6 +383,7 @@
         <label class="lbl">Colour</label>
         <div class="jsw" id="jCol"><button data-v="#8a1c1c" style="background:#8a1c1c" title="Red ink" class="on"></button><button data-v="#1a1410" style="background:#1a1410" title="Black ink"></button><button data-v="#f4eee2" style="background:#f4eee2" title="White"></button><button data-v="#d9a84a" style="background:#d9a84a" title="Gold"></button><input type="color" id="jColPick" value="#8a1c1c" title="Your own colour"></div>
         <div class="sl" data-tool="path" data-key="jwidth"></div>
+        <div class="sl" data-tool="path" data-key="jglow"></div>
         <label class="lbl">End</label>
         <div class="seg full" id="jEnd"><button data-v="none">Plain</button><button data-v="arrow" class="on">Arrow</button><button data-v="both">Start and arrow</button></div>
       </div>
@@ -559,7 +560,7 @@ let paths = [], pathMode = "road", curPath = null;
 let mapLayers = [{ id: 1, name: "Base", on: true }], activeLayer = 1, layerNames = {};
 const layerOn = o => { const l = mapLayers.find(q => q.id === (o.L || 1)); return !l || l.on; };
 // journeys: dotted lines charting a route, drawn crisply over the map
-let journeyOpts = { js: "dots", col: "#8a1c1c", end: "arrow" };
+let journeyOpts = { js: "dots", col: "#8a1c1c", end: "arrow" }, selJ = null; // selJ: the journey picked for editing
 // shade: fades the landscape back behind journeys, labels and markers (a view setting, saved with the map)
 let shade = { amt: 0, mode: "darken", exp: true };
 function shadeFilter() {
@@ -647,7 +648,7 @@ const D = new Float32Array(N); // ageing: how much the weather has changed each 
 const S = {
   land: { size: 45, strength: 60, feather: 70, coast: 50, lakes: 50, depth: 50, detail: 50 },
   sculpt: { size: 30, strength: 50, feather: 70, sh: 600 },
-  path: { size: 6, strength: 100, feather: 0, msize: 100, jwidth: 40, bsize: 100, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0, lgap: 50 },
+  path: { size: 6, strength: 100, feather: 0, msize: 100, jwidth: 40, jglow: 0, bsize: 100, lsize: 12, lglow: 50, lcalm: 50, lshadow: 0, lgap: 50 },
   select: { lift: 0, rough: 50, jag: 0, ldepth: 50, fdens: 100 },
   height: { size: 45, strength: 60, feather: 70, rough: 50, tone: 10, dunes: 50 },
   lava: { size: 12, strength: 80, feather: 60 },
@@ -665,6 +666,7 @@ const SPEC = {
   detail: ["Coastline detail", 0, 100, "How finely broken every coastline is, across the whole map: smooth, clean shores at 0, finely jagged with tiny inlets and points at 100. Coast roughness still sets the bigger headlands and coves where you paint it"],
   msize: ["Size", 50, 250, "How big the medallion is"],
   jwidth: ["Line width", 10, 100, "How thick the journey line is"],
+  jglow: ["Glow", 0, 100, "A soft halo around the line to lift it off busy ground. Off at 0"],
   bsize: ["Marker size", 40, 250, "How big the story-beat marker is"],
   lsize: ["Text size", 2, 48, "How big the label is, measured against the map, so it scales with zoom and exports"],
   lglow: ["Glow", 0, 100, "The soft haze behind the lettering that keeps it readable on busy ground: 0 for none, 50 standard, 100 strongest"],
@@ -3087,7 +3089,8 @@ function drawJourney(g, pa, k, ox, oy) {
   const w = (0.5 + (pa.w == null ? 40 : pa.w) / 100 * 3.5) * k, col = pa.col || "#8a1c1c";
   const n = parseInt(col.slice(1), 16), lum = (((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255;
   g.save(); g.lineJoin = "round";
-  g.shadowColor = lum < 0.55 ? "rgba(248,240,222,0.85)" : "rgba(10,8,6,0.8)"; g.shadowBlur = w * 1.6;
+  const gl = (pa.gl || 0) / 100; // glow: off unless asked for (older journeys have none)
+  if (gl > 0) { g.shadowColor = lum < 0.55 ? `rgba(248,240,222,${(0.35 + 0.55 * gl).toFixed(2)})` : `rgba(10,8,6,${(0.35 + 0.5 * gl).toFixed(2)})`; g.shadowBlur = w * (0.5 + 2.2 * gl); }
   const js = pa.js || "dots";
   if (js === "dots") { g.lineCap = "round"; g.setLineDash([0.01, w * 2.6]); }
   else if (js === "dashes") { g.lineCap = "round"; g.setLineDash([w * 2.6, w * 2.4]); }
@@ -3183,7 +3186,15 @@ function journeySnap(x, y, reach) {
 }
 const gridPerPx = () => W / stage.getBoundingClientRect().width;
 function drawJourneys(g, k, ox, oy) {
-  for (const pa of paths) if (pa.t === "journey" && layerOn(pa)) drawJourney(g, pa, k, ox, oy);
+  const onScreen = g.canvas.id === "markCan";
+  for (const pa of paths) if (pa.t === "journey" && layerOn(pa)) {
+    if (onScreen && pa === selJ && tool === "path") { // the selected journey gets a soft amber band under it
+      const P = pa.pts; g.save(); g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "rgba(233,180,100,0.45)";
+      g.lineWidth = Math.max(8, (0.5 + (pa.w == null ? 40 : pa.w) / 100 * 3.5) * k * 3.2);
+      g.beginPath(); g.moveTo(ox + P[0][0] * k, oy + P[0][1] * k); for (let q = 1; q < P.length; q++) g.lineTo(ox + P[q][0] * k, oy + P[q][1] * k); g.stroke(); g.restore();
+    }
+    drawJourney(g, pa, k, ox, oy);
+  }
   if (curPath && curPath.t === "journey") drawJourney(g, curPath, k, ox, oy);
   if (g.canvas.id === "markCan" && tool === "path" && pathMode === "journey" && !curPath) { // handles on each end you can carry on from
     g.save(); g.lineWidth = 1.5;
@@ -3193,6 +3204,20 @@ function drawJourneys(g, k, ox, oy) {
       }
     g.restore();
   }
+}
+// the visible journey whose line passes near (x, y)
+function journeyAt(x, y) {
+  const reach = 7 * gridPerPx(); let best = null, bd = reach;
+  for (const pa of paths) {
+    if (pa.t !== "journey" || !layerOn(pa)) continue;
+    const P = pa.pts, hw = ((0.5 + (pa.w == null ? 40 : pa.w) / 100 * 3.5)) / 2;
+    for (let i = 1; i < P.length; i++) {
+      const ax = P[i - 1][0], ay = P[i - 1][1], dx = P[i][0] - ax, dy = P[i][1] - ay, l2 = dx * dx + dy * dy || 1e-9;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - hw;
+      if (d < bd) { bd = d; best = pa; }
+    }
+  }
+  return best;
 }
 // a journey end near (x, y) on the active layer, so a new stroke can carry it on
 function journeyEndAt(x, y) {
@@ -3257,7 +3282,7 @@ function syncItemPanel() {
   $("itemHint").textContent = it ? "Editing the selected " + itemName(it) + ". Drag it to move it" + (it.k === "beat" ? " (it clings to a journey line; hold Alt / Option to stop that)" : "") + ", or press Delete to remove it." :
     pathMode === "label" ? "Type the name, choose a style, then click the map to place it." : pathMode === "major" || pathMode === "minor" ? "Click the map to place a medallion." :
     pathMode === "beat" ? "Pick a marker, then click on a journey line to place it. Numbered markers count up by themselves." :
-    pathMode === "journey" ? "Draw a journey. To carry one on, start your stroke on the round handle at either end." : "";
+    pathMode === "journey" ? (selJ && paths.includes(selJ) ? "Editing the selected journey: the settings above change it. Press Delete to remove it, or Esc to let go." : "Draw a journey. Click a journey to select and change it. To carry one on, start your stroke on the round handle at either end.") : "";
 }
 const itemName = it => it.k === "label" ? "label" : it.k === "beat" ? "story beat" : "medallion";
 // ---- story beat options ----
@@ -3675,7 +3700,7 @@ function applyStep(st, dir) {
   volcanoes = m.V; paths = m.P; items = m.IT; reviveLayers(); weathered = !!m.Wt; aged = !!m.Ag; ageMix = m.Am == null ? 1 : m.Am; histMeta = dir < 0 ? st.mb : st.ma;
 }
 function afterHistory(msg) {
-  climDirty = true; selV = -1; selItem = -1; syncLayerUI();
+  climDirty = true; selV = -1; selItem = -1; selJ = null; syncLayerUI();
   if (typeof drawMarks === "function") { syncItemPanel(); drawMarks(); }
   drawPaths(); rasterStreams(); syncVolcanoPanel(); drawVolMarks();
   compose(true); syncAged(false); render(); syncHistUI(); if (selItem >= items.length) selItem = -1; syncItemPanel(); setStatus(msg);
@@ -3870,8 +3895,11 @@ stage.addEventListener("pointerdown", e => {
         curPath.keep = curPath.pts.length; [lastX, lastY] = curPath.pts[curPath.pts.length - 1];
         setStatus("Carrying on the journey");
       } else {
+        const hitJ = pathMode === "journey" ? journeyAt(lastX, lastY) : null;
+        if (pathMode === "journey" && selJ && !hitJ) selectJourney(null); // clicking away lets go of the selected journey
         curPath = { t: pathMode, pts: [[lastX, lastY]], L: activeLayer };
-        if (pathMode === "journey") Object.assign(curPath, { js: journeyOpts.js, col: journeyOpts.col, end: journeyOpts.end, w: S.path.jwidth });
+        if (pathMode === "journey") Object.assign(curPath, { js: journeyOpts.js, col: journeyOpts.col, end: journeyOpts.end, w: S.path.jwidth, gl: S.path.jglow });
+        if (hitJ) curPath.pick = hitJ; // a click without dragging picks this journey instead of drawing
       }
     }
     $("empty").style.display = "none"; return;
@@ -3901,7 +3929,8 @@ const endStroke = () => {
       if (curPath.pts.length > k0) { const tail = smoothPts(curPath.pts.slice(k0 - 1)); curPath.pts = curPath.pts.slice(0, k0 - 1).concat(tail); }
       paths.push(curPath);
     }
-    else if (curPath && curPath.pts.length > 1) { curPath.pts = smoothPts(curPath.pts); paths.push(curPath); streams = curPath.t === "stream"; }
+    else if (curPath && curPath.pick && curPath.pts.length < 4) { const pk = curPath.pick; curPath = null; drawPaths(); selectJourney(pk); return; }
+    else if (curPath && curPath.pts.length > 1) { delete curPath.pick; curPath.pts = smoothPts(curPath.pts); paths.push(curPath); streams = curPath.t === "stream"; }
     curPath = null; drawPaths(); if (wasJ || pathMode === "erase") drawMarks(); syncLayerUI();
     if (streams) { rasterStreams(); compose(true); syncAged(false); }
     render(); return;
@@ -4090,13 +4119,27 @@ $("layerAdd").onclick = () => {
   mapLayers.push({ id, name: "Layer " + (mapLayers.length + 1), on: true }); activeLayer = id; guideDirty = true; syncLayerUI();
 };
 $("layerMove").onchange = () => { const it = items[selItem]; if (!it) return; snapshot("Move to layer"); it.L = +$("layerMove").value; histFlush(); refreshLayers(); };
-document.querySelectorAll("#jStyle button").forEach(b => b.onclick = () => { journeyOpts.js = b.dataset.v; document.querySelectorAll("#jStyle button").forEach(q => q.classList.toggle("on", q === b)); });
-document.querySelectorAll("#jEnd button").forEach(b => b.onclick = () => { journeyOpts.end = b.dataset.v; document.querySelectorAll("#jEnd button").forEach(q => q.classList.toggle("on", q === b)); });
-const setJCol = c => { journeyOpts.col = c; $("jColPick").value = c; document.querySelectorAll("#jCol button").forEach(q => q.classList.toggle("on", q.dataset.v === c)); };
-document.querySelectorAll("#jCol button").forEach(b => b.onclick = () => setJCol(b.dataset.v));
-$("jColPick").oninput = () => setJCol($("jColPick").value);
+// changes in the Journey panel go onto the selected journey, if one is picked, and set up the next one either way
+function editJ(fn, label) { if (selJ && paths.includes(selJ)) { if (label !== false) snapshot("Edit journey"); fn(selJ); drawMarks(); guideDirty = true; } }
+function syncJourneyUI() {
+  document.querySelectorAll("#jStyle button").forEach(q => q.classList.toggle("on", q.dataset.v === journeyOpts.js));
+  document.querySelectorAll("#jEnd button").forEach(q => q.classList.toggle("on", q.dataset.v === journeyOpts.end));
+  document.querySelectorAll("#jCol button").forEach(q => q.classList.toggle("on", q.dataset.v === journeyOpts.col)); $("jColPick").value = journeyOpts.col;
+}
+function selectJourney(pa) {
+  selJ = pa; selItem = -1;
+  if (pa) { journeyOpts = { js: pa.js || "dots", col: pa.col || "#8a1c1c", end: pa.end || "arrow" }; S.path.jwidth = pa.w == null ? 40 : pa.w; S.path.jglow = pa.gl || 0; syncSliders(); }
+  syncJourneyUI(); syncItemPanel(); drawMarks();
+}
+document.querySelectorAll("#jStyle button").forEach(b => b.onclick = () => { journeyOpts.js = b.dataset.v; editJ(j => j.js = journeyOpts.js); syncJourneyUI(); });
+document.querySelectorAll("#jEnd button").forEach(b => b.onclick = () => { journeyOpts.end = b.dataset.v; editJ(j => j.end = journeyOpts.end); syncJourneyUI(); });
+let jColEditing = false;
+const setJCol = (c, live) => { journeyOpts.col = c; if (live && jColEditing) editJ(j => j.col = c, false); else { editJ(j => j.col = c); if (live) jColEditing = true; } syncJourneyUI(); };
+document.querySelectorAll("#jCol button").forEach(b => b.onclick = () => { jColEditing = false; setJCol(b.dataset.v); });
+$("jColPick").oninput = () => setJCol($("jColPick").value, true);
+$("jColPick").onchange = () => { jColEditing = false; };
 syncLayerUI();
-function setPathMode(m) { pathMode = m; selItem = -1; $("journeyBox").style.display = m === "journey" ? "" : "none"; drawMarks(); document.querySelectorAll("#pathMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); $("pathEr").style.display = m === "erase" ? "" : "none"; syncItemPanel(); drawMarks(); }
+function setPathMode(m) { pathMode = m; selItem = -1; if (m !== "journey") selJ = null; $("journeyBox").style.display = m === "journey" ? "" : "none"; drawMarks(); document.querySelectorAll("#pathMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m)); $("pathEr").style.display = m === "erase" ? "" : "none"; syncItemPanel(); drawMarks(); }
 document.querySelectorAll("#labelStyle button, #labelStyle2 button").forEach(b => b.onclick = () => setLabelStyle(b.dataset.ls));
 $("labelText").addEventListener("focus", () => { if (items[selItem]) snapshot("Edit label"); });
 $("labelText").addEventListener("input", () => {
@@ -4128,6 +4171,7 @@ document.querySelectorAll(".sl").forEach(el => {
   inp.oninput = () => { S[t][k] = +inp.value; show(); if (k === "tone" && view === "map" && !busy) renderMap(); };
   if (k === "lakes" || k === "detail") inp.onchange = () => { if (busy) return; compose(true); syncAged(false); render(); };
   if (t === "select") inp.onchange = () => applySelection(k);
+  if (k === "jwidth" || k === "jglow") { inp.addEventListener("pointerdown", () => { if (selJ && paths.includes(selJ)) snapshot("Edit journey"); }); inp.addEventListener("input", () => editJ(j => { j.w = S.path.jwidth; j.gl = S.path.jglow; }, false)); }
   if (k === "msize" || k === "bsize" || k === "lsize" || k === "lglow" || k === "lcalm" || k === "lshadow" || k === "lgap") { inp.addEventListener("input", () => updateSelItem()); inp.addEventListener("pointerdown", () => { if (items[selItem]) snapshot("Edit " + itemName(items[selItem])); }); }
   if (k === "dunes") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
   if (k === "drift") inp.addEventListener("input", () => { if (GL && view === "map") GL.draw(); });
@@ -4185,6 +4229,8 @@ window.addEventListener("keydown", e => {
     return;
   }
   if (k === "escape" && fmtBrush) { setFmtBrush(false); return; }
+  if (k === "escape" && selJ) { selectJourney(null); return; }
+  if ((k === "delete" || k === "backspace") && tool === "path" && selJ && paths.includes(selJ) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); snapshot("Delete journey"); paths = paths.filter(p => p !== selJ); histFlush(); selectJourney(null); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (k === " ") { e.preventDefault(); if (!spaceDown) { spaceDown = true; stage.classList.add("panning"); $("brush").style.display = "none"; } return; }
   if (k === "=" || k === "+") { zoomBy(1.25); return; }
