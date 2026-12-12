@@ -38,6 +38,7 @@
   #sbOpts .seg button{font-size:12px;padding:5px 4px}
   #scaleMenu{width:300px}
   #fmtBtn.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 22%, transparent);color:var(--text)}
+  #shadeBtn.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 22%, transparent);color:var(--text)}
   #stage.fmtbrush{cursor:copy}
   .pickrow{display:flex;gap:10px;margin:8px 0 6px}
   .pickrow[hidden]{display:none}
@@ -204,6 +205,15 @@
         <label class="slider">Wind from <span id="windDirV"></span><input type="range" id="windDir" min="0" max="355" step="5" value="290"></label>
         <label class="slider">Wind strength <span id="windStrV"></span><input type="range" id="windStr" min="0" max="100" value="50"></label>
         <button id="sunReset">Reset sun and wind</button>
+      </div>
+    </div>
+    <div class="pop">
+      <button id="shadeBtn" class="ib" title="Fade the landscape back so journeys, markers and labels stand out"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>Shade ▾</button>
+      <div class="menu sunmenu" id="shadeMenu" hidden style="min-width:270px">
+        <label class="slider">Shade the map <span id="shadeAmtV"></span><input type="range" id="shadeAmt" min="0" max="90" value="0"></label>
+        <div class="seg full" id="shadeMode" style="margin:4px 0 8px"><button data-v="darken" class="on">Darken</button><button data-v="lighten">Lighten</button><button data-v="mute">Mute colour</button></div>
+        <label class="chk" style="display:flex;gap:6px;align-items:center;font-size:12.5px"><input type="checkbox" id="shadeExp" checked> Include in exports</label>
+        <p class="sub" style="margin:6px 0 0;max-width:230px">Only the landscape fades. Journeys, story beats, labels and medallions stay sharp on top.</p>
       </div>
     </div>
     <button id="animBtn" class="toggle ib" title="Gentle movement: smoke, lava, water, clouds, drifting ice and swaying trees"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5c2.5 0 3-2 5.5-2S12 8.5 14 8.5"/><path d="M3 13c3 0 3.5-2 6.5-2s3.5 2 6.5 2 3.5-2 5-2"/><path d="M7 17.5c2.5 0 3-2 5.5-2s3 2 5.5 2"/></svg>Animate</button>
@@ -550,6 +560,23 @@ let mapLayers = [{ id: 1, name: "Base", on: true }], activeLayer = 1, layerNames
 const layerOn = o => { const l = mapLayers.find(q => q.id === (o.L || 1)); return !l || l.on; };
 // journeys: dotted lines charting a route, drawn crisply over the map
 let journeyOpts = { js: "dots", col: "#8a1c1c", end: "arrow" };
+// shade: fades the landscape back behind journeys, labels and markers (a view setting, saved with the map)
+let shade = { amt: 0, mode: "darken", exp: true };
+function shadeFilter() {
+  const a = shade.amt / 100; if (a <= 0) return "none";
+  if (shade.mode === "lighten") return `contrast(${(1 - a * 0.75).toFixed(3)}) brightness(${(1 + a * 0.5).toFixed(3)}) saturate(${(1 - a * 0.4).toFixed(3)})`;
+  if (shade.mode === "mute") return `saturate(${(1 - a).toFixed(3)}) contrast(${(1 - a * 0.35).toFixed(3)}) brightness(${(1 + a * 0.08).toFixed(3)})`;
+  return `brightness(${(1 - a * 0.8).toFixed(3)}) saturate(${(1 - a * 0.3).toFixed(3)})`;
+}
+function applyShade() {
+  const f = shadeFilter(); for (const id of ["map", "gl"]) { const m = document.getElementById(id); if (m) m.style.filter = f === "none" ? "" : f; } // the landscape canvases only
+  const b = document.getElementById("shadeBtn"); if (b) b.classList.toggle("on", shade.amt > 0);
+  const v = document.getElementById("shadeAmtV"); if (v) v.textContent = shade.amt ? shade.amt + "%" : "off";
+}
+function syncShadeUI() {
+  $("shadeAmt").value = shade.amt; $("shadeExp").checked = shade.exp;
+  document.querySelectorAll("#shadeMode button").forEach(q => q.classList.toggle("on", q.dataset.v === shade.mode)); applyShade();
+}
 // story-beat markers placed along a journey
 let beatOpts = { icon: "num", col: "#8a1c1c" };
 // medallions and labels: they sit on top of the map, in grid units, so they scale with it and export with it
@@ -2198,7 +2225,7 @@ function renderMap(live, opts) {
 
 // the graphics card draws Map view; the flat Paint view stays on the simple canvas
 function showCanvas() { if (GL) { GL.canvas.style.display = view === "map" ? "block" : "none"; canvas.style.visibility = view === "map" ? "hidden" : "visible"; } }
-if (GL) { $("main").insertBefore(GL.canvas, $("stage")); }
+if (GL) { $("main").insertBefore(GL.canvas, $("stage")); applyShade(); }
 $("engine").textContent = GL ? "Graphics card: on" : "Graphics card: off (basic renderer)";
 
 
@@ -4202,6 +4229,12 @@ function syncSun() {
   $("windDirV").textContent = (sun.windDir ?? 290) + "° " + COMPASS[Math.round((sun.windDir ?? 290) / 22.5) % 16]; $("windStrV").textContent = sun.windStr ?? 50;
 }
 $("sunBtn").onclick = e => { e.stopPropagation(); toggleMenu("sunMenu"); };
+$("shadeBtn").onclick = e => { e.stopPropagation(); toggleMenu("shadeMenu"); };
+$("shadeMenu").addEventListener("click", e => e.stopPropagation());
+$("shadeAmt").oninput = () => { shade.amt = +$("shadeAmt").value; applyShade(); guideDirty = true; };
+document.querySelectorAll("#shadeMode button").forEach(b => b.onclick = () => { shade.mode = b.dataset.v; if (!shade.amt) shade.amt = 40; syncShadeUI(); guideDirty = true; });
+$("shadeExp").onchange = () => { shade.exp = $("shadeExp").checked; guideDirty = true; };
+syncShadeUI();
 $("sunMenu").onclick = e => e.stopPropagation();
 $("sunMenu").onpointerdown = e => e.stopPropagation();
 for (const [id, k] of [["sunAz", "az"], ["sunAlt", "alt"], ["sunSh", "sh"], ["sunCl", "cloud"], ["windDir", "windDir"], ["windStr", "windStr"]]) $(id).addEventListener("input", () => { sun[k] = +$(id).value; syncSun(); if (GL && view === "map") GL.draw(); });
@@ -4298,7 +4331,7 @@ $("newBtn").onclick = () => {
   snapshot("Start over");
   L.fill(0); T.fill(0); Rg.fill(128); Cg.fill(128); M.fill(0); D.fill(0); aged = false; weathered = false;
   SURF.forEach(a => a.fill(0)); Rn.fill(128); Cd.fill(128); Lk.fill(0); Ld.fill(128); Ip.fill(128); FoN.fill(0); FoB.fill(0); FoI.fill(0); FoX.fill(0); Gz.fill(0); SIp.fill(0); Sc.fill(0); SHp.fill(0); Jg.fill(0); LvT.fill(0); climDirty = true;
-  volcanoes = []; selV = -1; LvR.fill(0); LvF.fill(0); LvO.fill(0); LvA.fill(0); Tb.fill(0); TbH.fill(0); steamSrc = []; paths = []; curPath = null; items = []; selItem = -1; mapLayers = [{ id: 1, name: "Base", on: true }]; activeLayer = 1; syncLayerUI(); LiftA.fill(1); FoM.fill(128); clearSelection(); drawPaths(); rasterStreams(); if ($("markCan")) { syncItemPanel(); drawMarks(); } syncVolcanoPanel(); drawVolMarks();
+  volcanoes = []; selV = -1; LvR.fill(0); LvF.fill(0); LvO.fill(0); LvA.fill(0); Tb.fill(0); TbH.fill(0); steamSrc = []; paths = []; curPath = null; items = []; selItem = -1; mapLayers = [{ id: 1, name: "Base", on: true }]; activeLayer = 1; syncLayerUI(); shade = { amt: 0, mode: "darken", exp: true }; syncShadeUI(); LiftA.fill(1); FoM.fill(128); clearSelection(); drawPaths(); rasterStreams(); if ($("markCan")) { syncItemPanel(); drawMarks(); } syncVolcanoPanel(); drawVolMarks();
   compose(true); render();
   $("empty").style.display = "";
   setStatus("Started over with an empty sea. Undo brings the old map back.");
@@ -4344,7 +4377,7 @@ function askChoice(msg, labels) {
 function mapSettings() {
   return { sandTone: S.height.tone, natLakes: S.land.lakes, mapKm, natGlaciers: S.climate.glaciers, groundTexture: S.climate.texture, sun: { ...sun },
     natForests: S.forest.natural, dunes: S.height.dunes, frozenSeas: S.climate.frozen, iceDrift: S.climate.drift, coastDetail: S.land.detail,
-    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, layers: mapLayers, activeLayer, aged, weathered, ageMix, scaleBar: { ...scaleOpts, show: $("barOnExport").checked } };
+    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, layers: mapLayers, activeLayer, shade, aged, weathered, ageMix, scaleBar: { ...scaleOpts, show: $("barOnExport").checked } };
 }
 function previewPng() {
   const src = view === "map" && GL ? GL.canvas : canvas;
@@ -4419,6 +4452,7 @@ function applyMap(d, layers) {
   items = Array.isArray(d.items) ? d.items : []; selItem = -1;
   mapLayers = Array.isArray(d.layers) && d.layers.length ? d.layers.map(l => ({ id: l.id | 0 || 1, name: String(l.name || "Layer"), on: l.on !== false })) : [{ id: 1, name: "Base", on: true }];
   activeLayer = mapLayers.some(l => l.id === d.activeLayer) ? d.activeLayer : mapLayers[0].id; reviveLayers(); syncLayerUI();
+  shade = d.shade && typeof d.shade === "object" ? { amt: Math.max(0, Math.min(90, d.shade.amt | 0)), mode: ["darken", "lighten", "mute"].includes(d.shade.mode) ? d.shade.mode : "darken", exp: d.shade.exp !== false } : { amt: 0, mode: "darken", exp: true }; syncShadeUI();
   if (d.scaleBar) { const { show, ...rest } = d.scaleBar; Object.assign(scaleOpts, rest); $("barOnExport").checked = show !== false; syncScaleUI(); }
   aged = !!d.aged; if (!aged) D.fill(0); weathered = !!d.weathered; ageMix = d.ageMix == null ? 1 : d.ageMix;
   clearSelection(); drawPaths(); rasterStreams(); syncItemPanel(); drawMarks(); syncVolcanoPanel(); drawVolMarks();
@@ -4507,6 +4541,10 @@ async function exportImage(outW, label) {
   await nextFrame();
   try {
     const c = GL.exportCanvas(outW);
+    if (shade.exp && shade.amt > 0) { // fade the landscape the same way in the export, before anything goes on top
+      const cp = document.createElement("canvas"); cp.width = c.width; cp.height = c.height; cp.getContext("2d").drawImage(c, 0, 0);
+      const g = c.getContext("2d"); g.save(); g.filter = shadeFilter(); g.clearRect(0, 0, c.width, c.height); g.drawImage(cp, 0, 0); g.restore(); cp.width = cp.height = 0;
+    }
     { const g = c.getContext("2d"); drawJourneys(g, c.width / W, 0, 0); if (items.length) drawItems(g, c.width / W, 0, 0, false); }
     if ($("barOnExport").checked) drawScaleBar(c.getContext("2d"), c.width / W, 0, 0);
     const blob = await new Promise(r => c.toBlob(r, "image/png"));
