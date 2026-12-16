@@ -43,7 +43,15 @@
   .stylelist button b{color:var(--text);font-size:13px;font-weight:600}
   .stylelist button, .stylelist button span{white-space:normal;line-height:1.3}
   .stylelist button.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 14%, transparent)}
-  #shadeBtn.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 22%, transparent);color:var(--text)}
+  .lookmenu .lookhd{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:10px 0 4px;opacity:.8}
+  .lookmenu .lookhd:first-child{margin-top:2px}
+  .lookmenu #animBtn{width:100%;justify-content:center}
+  .iconbtn{padding:6px 8px !important;line-height:0}
+  .iconbtn .ico{width:17px;height:17px;display:block}
+  .mapname{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  @media (max-width:1450px){ .brand span{display:none} }
+  @media (max-width:1280px){ .brand{display:none} }
+  #lookBtn.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 22%, transparent);color:var(--text)}
   #stage.fmtbrush{cursor:copy}
   .pickrow{display:flex;gap:10px;margin:8px 0 6px}
   .pickrow[hidden]{display:none}
@@ -198,8 +206,36 @@
       <button data-view="paint" class="ib"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M12.5 6.5l5 5"/></svg>Paint view</button>
       <button data-view="map" class="on ib"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Map view</button>
     </div>
-    <label class="hdrslider" title="How strongly slopes are lit and shaded">Relief <input type="range" id="relief" min="10" max="100" value="50"></label>
-    <label class="hdrslider" title="Shading in creases and hollows: soft and organic at 0, hard and gritty at 100">Crispness <input type="range" id="crisp" min="0" max="100" value="0"></label>
+    <div class="pop">
+      <button id="styleBtn" class="ib" title="Draw the same map in a different style"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18c3-1 4-4 7-4s4 3 7 3 3-1 4-2"/><path d="M3 12c3-1 4-4 7-4s4 3 7 3 3-1 4-2"/><path d="M3 6c3-1 4-3 7-3"/></svg><span id="styleBtnL">Photoreal</span> ▾</button>
+      <div class="menu sunmenu" id="styleMenu" hidden style="min-width:260px">
+        <div class="stylelist" id="styleList">
+          <button data-v="photo" class="on"><b>Photoreal</b><span>The land as seen from above</span></button>
+          <button data-v="topo"><b>Topographic</b><span>Contour lines, colours by height, water stepped by depth</span></button>
+          <button data-v="water"><b>Watercolour</b><span>Soft painted washes on textured paper, fading out across the sea</span></button>
+          <button data-v="parch"><b>Parchment and ink</b><span>A hand-drawn fantasy map: little inked mountains and trees on old parchment</span></button>
+          <button data-v="atlas"><b>Engraved atlas</b><span>An old printed atlas: pen-stroke slopes, rippling water lines and hand-tinted washes on aged paper</span></button>
+        </div>
+        <label class="chk" style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:8px"><input type="checkbox" id="labelMatch" checked> Labels match the style</label>
+        <p class="sub" style="margin:6px 0 0;max-width:240px">Same map, drawn differently. Your painting tools still work in any style, and exports use the style you pick.</p>
+      </div>
+    </div>
+    <div class="pop">
+      <button id="lookBtn" class="ib" title="Relief, crispness, shade and animation"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/></svg>Look ▾</button>
+      <div class="menu sunmenu lookmenu" id="lookMenu" hidden style="min-width:280px">
+        <div class="lookhd">Light</div>
+        <label class="slider" title="How strongly slopes are lit and shaded">Relief <input type="range" id="relief" min="10" max="100" value="50"></label>
+        <label class="slider" title="Shading in creases and hollows: soft and organic at 0, hard and gritty at 100">Crispness <input type="range" id="crisp" min="0" max="100" value="0"></label>
+        <div class="lookhd">Shade</div>
+
+        <label class="slider">Shade the map <span id="shadeAmtV"></span><input type="range" id="shadeAmt" min="0" max="90" value="0"></label>
+        <div class="seg full" id="shadeMode" style="margin:4px 0 8px"><button data-v="darken" class="on">Darken</button><button data-v="lighten">Lighten</button><button data-v="mute">Mute colour</button></div>
+        <label class="chk" style="display:flex;gap:6px;align-items:center;font-size:12.5px"><input type="checkbox" id="shadeExp" checked> Include in exports</label>
+        <p class="sub" style="margin:6px 0 0;max-width:230px">Only the landscape fades. Journeys, story beats, labels and medallions stay sharp on top.</p>
+        <div class="lookhd">Movement</div>
+        <button id="animBtn" class="toggle ib" title="Gentle movement: smoke, lava, water, clouds, drifting ice and swaying trees"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5c2.5 0 3-2 5.5-2S12 8.5 14 8.5"/><path d="M3 13c3 0 3.5-2 6.5-2s3.5 2 6.5 2 3.5-2 5-2"/><path d="M7 17.5c2.5 0 3-2 5.5-2s3 2 5.5 2"/></svg>Animate</button>
+      </div>
+    </div>
     <div class="pop">
       <button id="sunBtn" class="ib" title="Where the sun is, and how strongly the land casts shadows"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>Sun ▾</button>
       <div class="menu sunmenu" id="sunMenu" hidden>
@@ -212,34 +248,11 @@
         <button id="sunReset">Reset sun and wind</button>
       </div>
     </div>
-    <div class="pop">
-      <button id="styleBtn" class="ib" title="Draw the same map in a different style"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18c3-1 4-4 7-4s4 3 7 3 3-1 4-2"/><path d="M3 12c3-1 4-4 7-4s4 3 7 3 3-1 4-2"/><path d="M3 6c3-1 4-3 7-3"/></svg><span id="styleBtnL">Photoreal</span> ▾</button>
-      <div class="menu sunmenu" id="styleMenu" hidden style="min-width:260px">
-        <div class="stylelist" id="styleList">
-          <button data-v="photo" class="on"><b>Photoreal</b><span>The land as seen from above</span></button>
-          <button data-v="topo"><b>Topographic</b><span>Contour lines, colours by height, water stepped by depth</span></button>
-          <button data-v="water"><b>Watercolour</b><span>Soft painted washes on textured paper, fading out across the sea</span></button>
-          <button data-v="atlas"><b>Engraved atlas</b><span>An old printed atlas: pen-stroke slopes, rippling water lines and hand-tinted washes on aged paper</span></button>
-        </div>
-        <label class="chk" style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:8px"><input type="checkbox" id="labelMatch" checked> Labels match the style</label>
-        <p class="sub" style="margin:6px 0 0;max-width:240px">Same map, drawn differently. Your painting tools still work in any style, and exports use the style you pick.</p>
-      </div>
-    </div>
-    <div class="pop">
-      <button id="shadeBtn" class="ib" title="Fade the landscape back so journeys, markers and labels stand out"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>Shade ▾</button>
-      <div class="menu sunmenu" id="shadeMenu" hidden style="min-width:270px">
-        <label class="slider">Shade the map <span id="shadeAmtV"></span><input type="range" id="shadeAmt" min="0" max="90" value="0"></label>
-        <div class="seg full" id="shadeMode" style="margin:4px 0 8px"><button data-v="darken" class="on">Darken</button><button data-v="lighten">Lighten</button><button data-v="mute">Mute colour</button></div>
-        <label class="chk" style="display:flex;gap:6px;align-items:center;font-size:12.5px"><input type="checkbox" id="shadeExp" checked> Include in exports</label>
-        <p class="sub" style="margin:6px 0 0;max-width:230px">Only the landscape fades. Journeys, story beats, labels and medallions stay sharp on top.</p>
-      </div>
-    </div>
-    <button id="animBtn" class="toggle ib" title="Gentle movement: smoke, lava, water, clouds, drifting ice and swaying trees"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5c2.5 0 3-2 5.5-2S12 8.5 14 8.5"/><path d="M3 13c3 0 3.5-2 6.5-2s3.5 2 6.5 2 3.5-2 5-2"/><path d="M7 17.5c2.5 0 3-2 5.5-2s3 2 5.5 2"/></svg>Animate</button>
     <button id="ageBtn" class="primary ib" title="Age the land: erosion, rivers, glaciers and lava"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3 4 5 6.5 5 9.5a5 5 0 0 1-10 0C7 9.5 9 7 12 3z"/><path d="M9.8 13.5a2.3 2.3 0 0 0 2.2 2.2"/></svg>Age</button>
     <div class="spacer"></div>
     <button id="mapNameBtn" class="mapname" title="Click to rename this map">Untitled map</button>
     <div class="histgrp">
-      <button id="undoBtn" title="Undo (Cmd/Ctrl+Z)">Undo</button><button id="redoBtn" title="Redo (Shift+Cmd/Ctrl+Z)">Redo</button>
+      <button id="undoBtn" class="iconbtn" title="Undo (Cmd/Ctrl+Z)" aria-label="Undo"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redoBtn" class="iconbtn" title="Redo (Shift+Cmd/Ctrl+Z)" aria-label="Redo"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
       <div class="pop"><button id="histBtn" title="History of your changes">History ▾</button>
         <div class="menu histmenu" id="histMenu" hidden><div id="histList"></div><p class="sub" id="histInfo"></p></div>
       </div>
@@ -583,7 +596,7 @@ let journeyOpts = { js: "dots", col: "#8a1c1c", end: "arrow" }, selJ = null; // 
 let shade = { amt: 0, mode: "darken", exp: true };
 // map style: the same land drawn a different way (photo: photoreal, topo: topographic)
 let mapStyle = "photo";
-const STYLE_NAMES = { photo: "Photoreal", topo: "Topographic", atlas: "Engraved atlas", water: "Watercolour" };
+const STYLE_NAMES = { photo: "Photoreal", topo: "Topographic", atlas: "Engraved atlas", water: "Watercolour", parch: "Parchment and ink" };
 function syncStyleUI() {
   document.querySelectorAll("#styleList button").forEach(b => b.classList.toggle("on", b.dataset.v === mapStyle));
   const l = document.getElementById("styleBtnL"); if (l) l.textContent = STYLE_NAMES[mapStyle] || "Photoreal";
@@ -597,7 +610,7 @@ function shadeFilter() {
 }
 function applyShade() {
   const f = shadeFilter(); for (const id of ["map", "gl"]) { const m = document.getElementById(id); if (m) m.style.filter = f === "none" ? "" : f; } // the landscape canvases only
-  const b = document.getElementById("shadeBtn"); if (b) b.classList.toggle("on", shade.amt > 0);
+  const b = document.getElementById("lookBtn"); if (b) b.classList.toggle("on", shade.amt > 0); // a hint that the map is faded
   const v = document.getElementById("shadeAmtV"); if (v) v.textContent = shade.amt ? shade.amt + "%" : "off";
 }
 function syncShadeUI() {
@@ -1195,7 +1208,7 @@ const GL = (() => {
   uniform vec3 uWind; // the way the wind blows (x right, y down the map), and its strength
   uniform vec3 uSun; // unit vector toward the sun: x right, y down the map, z up
   uniform vec4 uElev;
-  uniform float uStyle; // 0: photoreal, 1: topographic, 2: engraved atlas, 3: watercolour
+  uniform float uStyle; // 0: photoreal, 1: topographic, 2: engraved atlas, 3: watercolour, 4: parchment and ink
   uniform sampler2D tS;   // style data: r: distance out from the shore (grid points), g: distance inland
   out vec4 o;
 
@@ -1416,6 +1429,7 @@ const GL = (() => {
       h += v * wx[i] * wy[j]; g.x += v * dx[i] * wy[j]; g.y += v * wx[i] * dy[j];
     }
   }
+  float sdSeg(vec2 q, vec2 a, vec2 b){ vec2 pa = q - a, ba = b - a; float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * t); }
   void main(){
     vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
     vec2 uv = (fc - uRect.xy) / uRect.zw;
@@ -1931,7 +1945,7 @@ const GL = (() => {
       cl = mix(cl, brC, brN * wetK * 0.6);
     }
     vec3 col = mix(cs, cl, a);
-    bool topo = uStyle > 0.5 && uStyle < 1.5, atlas = uStyle > 1.5 && uStyle < 2.5, wcol = uStyle > 2.5, alt = uStyle > 0.5;
+    bool topo = uStyle > 0.5 && uStyle < 1.5, atlas = uStyle > 1.5 && uStyle < 2.5, wcol = uStyle > 2.5 && uStyle < 3.5, parch = uStyle > 3.5, alt = uStyle > 0.5;
     if (topo){
       // ---- topographic: colour by height, shaded relief, contour lines, blue water stepped by depth ----
       float mH = hb * 5000.0; // metres; below zero is under the sea
@@ -2125,6 +2139,143 @@ const GL = (() => {
       col = mix(col, sep, roadA * 0.7);
       float dash = sm(0.35, 0.5, fract(dot(p, vec2(0.7071)) * 1.1));
       col = mix(col, sep, trackA * 0.6 * mix(1.0, dash, pSharp));
+    } else if (parch){
+      // ---- parchment and ink: a hand-drawn fantasy map ----
+      vec3 ink = vec3(0.17, 0.11, 0.06);
+      vec4 Ssd = texture(tS, st); float dOut = Ssd.r, dIn = Ssd.g;
+      float mH = hb * 5000.0;
+      // parchment: warm, mottled and stained, darker and browned toward the edges, with old fold lines
+      float mot = snoise(p / 90.0 + 3000.0) * 0.6 + snoise(p / 25.0 + 3010.0) * 0.25 + snoise(p * 1.3 + 3020.0) * 0.08;
+      vec3 pap = vec3(0.90, 0.81, 0.63) * (1.0 + 0.05 * mot);
+      float stain = sm(0.62, 0.85, snoise(p / 160.0 + 3030.0) * 0.5 + 0.5);
+      pap = mix(pap, pap * vec3(0.88, 0.80, 0.68), stain * 0.35);
+      vec2 eg = min(uv, 1.0 - uv); float edge = min(eg.x * uMap.x / uMap.y, eg.y);
+      pap *= mix(vec3(0.58, 0.44, 0.30), vec3(1.0), sm(0.0, 0.04, edge + snoise(p / 12.0 + 3040.0) * 0.006));
+      float fold = max(1.0 - sm(0.0, 0.004, abs(uv.x - 1.0 / 3.0)), max(1.0 - sm(0.0, 0.004, abs(uv.x - 2.0 / 3.0)), 1.0 - sm(0.0, 0.005, abs(uv.y - 0.5))));
+      pap *= 1.0 - 0.07 * fold;
+      vec3 sea = pap * vec3(0.93, 0.93, 0.90); // the sea a shade darker than the land
+      vec3 lc = pap;
+      // stipple for sand, a light wash for the forests, cross-hatching on lava
+      vec2 sq = p / 0.6, sci = floor(sq); vec2 sj = hash2(sci + 3050.0), sd = fract(sq) - 0.5 - (sj - 0.5) * 0.5;
+      float sAA = max(fwidth(sq.x), 1e-4);
+      float stip = (1.0 - sm(0.13 - sAA, 0.13 + sAA, length(sd))) * step(sj.x, sm(0.3, 0.7, A.a) * 0.8) * (1.0 - sm(300.0, 800.0, mH));
+      lc = mix(lc, ink, mix(stip, sm(0.3, 0.7, A.a) * 0.08, sm(0.3, 0.7, sAA)) * 0.7);
+      float lvC = sm(0.1, 0.6, Dd.b);
+      if (lvC > 0.01){
+        float xa = dot(p, vec2(0.7071)) * 2.0, xb = dot(p, vec2(0.7071, -0.7071)) * 2.0, xw = max(fwidth(xa), 1e-4);
+        float xh = max(1.0 - sm(0.1 - xw, 0.1 + xw, abs(fract(xa) - 0.5)), 1.0 - sm(0.1 - xw, 0.1 + xw, abs(fract(xb) - 0.5)));
+        lc = mix(lc, ink, mix(xh, 0.2, sm(0.3, 0.7, xw)) * lvC * 0.55);
+      }
+      // ---- drawn symbols: mountains and hills on the high ground, trees in the forests, layered back to front ----
+      float cs = 11.0; vec2 q = p / cs, ci = floor(q);
+      float qa = max(fwidth(q.x), 1e-4), far = sm(0.14, 0.3, qa); // far out the symbols are too small to draw, and turn into tone
+      float sym = 0.0, cov = 0.0, toneM = 0.0;
+      for (int j = -1; j <= 2; j++) for (int i = -1; i <= 1; i++){
+        vec2 c = ci + vec2(float(i), float(j));
+        vec2 rnd = hash2(c + 3100.0), rnd2 = hash2(c + 3200.0);
+        vec2 base = vec2(c.x + 0.25 + mod(c.y, 2.0) * 0.5 + (rnd.x - 0.5) * 0.3, c.y + 0.8 + (rnd.y - 0.5) * 0.4); // kept close to its cell, so no symbol is cut off at a cell edge
+        vec2 bw = base * cs / uMap, o1 = 2.0 / uMap;
+        float hh = texture(tA, bw).r * 5000.0, lkC = texture(tD, bw).g, rough = texture(tB, bw).r;
+        float rug = length(vec2(texture(tA, bw + vec2(o1.x, 0.0)).r - texture(tA, bw - vec2(o1.x, 0.0)).r, texture(tA, bw + vec2(0.0, o1.y)).r - texture(tA, bw - vec2(0.0, o1.y)).r)) * 5000.0 / 4.0; // metres of rise per grid point
+        if (hh < 150.0 || lkC > 0.002) continue;
+        float mt = clamp(sm(1300.0, 2400.0, hh) + sm(45.0, 120.0, rug) * sm(700.0, 1300.0, hh), 0.0, 1.0), hl = clamp(sm(350.0, 900.0, hh) * (0.35 + sm(10.0, 50.0, rug)), 0.0, 1.0) * (1.0 - mt);
+        bool isM = mt > 0.2 + rnd2.x * 0.4, isH = !isM && hl > 0.3 + rnd2.y * 0.5;
+        if (!isM && !isH) continue;
+        vec2 d = q - base; float u = d.x, v = -d.y;
+        float inside = 0.0, strokes = 0.0;
+        if (isM){
+          float Wd = 0.52 + 0.2 * mt, Hm = (0.65 + 0.85 * mt) * (0.85 + 0.3 * rnd2.y), pk = (rnd.y - 0.5) * 0.3;
+          vec2 A0 = vec2(-Wd, 0.0), Pk = vec2(pk, Hm), B0 = vec2(Wd, 0.0), uv2 = vec2(u, v);
+          float eh = u < pk ? Hm * (u + Wd) / (pk + Wd) : Hm * (Wd - u) / (Wd - pk);
+          inside = step(0.0, v) * step(v, eh) * step(-Wd, u) * step(u, Wd);
+          float lw = 0.018;
+          float outl = 1.0 - sm(lw - qa, lw + qa, min(sdSeg(uv2, A0, Pk), sdSeg(uv2, Pk, B0)));
+          float ridge = 1.0 - sm(lw * 0.7 - qa, lw * 0.7 + qa, sdSeg(uv2, Pk, vec2(pk * 0.3 + Wd * 0.18, Hm * 0.12)));
+          // shading on the side away from the light: strokes running down the slope
+          float rs = pk * 0.3 + Wd * 0.18;
+          float shadeSide = step(mix(rs, pk, clamp(v / Hm, 0.0, 1.0)), u) * inside;
+          float hs = abs(fract((u * 1.0 + v * 0.42) * 16.0) - 0.5);
+          float hatch = (1.0 - sm(0.16, 0.3, hs)) * shadeSide * sm(0.0, 0.1, v) * (1.0 - sm(eh - 0.06, eh, v) * 0.6);
+          float snowL = sm(2400.0, 3200.0, hh) * step(Hm * 0.62, v) * inside; // a snowline: the peak left clean
+          strokes = max(max(outl, ridge), hatch * 0.85 * (1.0 - snowL));
+          toneM = max(toneM, mt);
+        } else {
+          float rx = 0.36 + 0.1 * rnd2.x, ry = 0.2 + 0.08 * rnd.y;
+          float e = length(vec2(u / rx, v / ry));
+          inside = step(0.0, v) * step(e, 1.0);
+          float outl = (1.0 - sm(0.018 - qa, 0.018 + qa, abs(e - 1.0) * min(rx, ry))) * step(0.02, v);
+          float hatch = (1.0 - sm(0.18, 0.32, abs(fract(u * 14.0) - 0.5))) * step(0.15, u / rx) * step(0.0, v) * step(e, 0.92) * step(v, ry * 0.7);
+          strokes = max(outl, hatch * 0.8);
+        }
+        sym = mix(sym, 0.0, inside); cov = max(cov, inside); // a symbol in front hides the ones behind it
+        sym = max(sym, strokes);
+      }
+      // trees: puffy broadleaf crowns, or narrow pines where it's cold or high, in clumps and layered
+      float tcs = 4.2; vec2 tq = p / tcs, tci = floor(tq); float taa = max(fwidth(tq.x), 1e-4);
+      float tsym = 0.0, tcov = 0.0;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++){
+        vec2 c = tci + vec2(float(i), float(j));
+        vec2 r1 = hash2(c + 3300.0), r2 = hash2(c + 3400.0);
+        vec2 base = vec2(c.x + 0.25 + mod(c.y, 2.0) * 0.5 + (r1.x - 0.5) * 0.3, c.y + 0.82 + (r1.y - 0.5) * 0.3);
+        vec2 bw = base * tcs / uMap;
+        float fo = texture(tF, bw).a, colder = texture(tD, bw).r, hh = texture(tA, bw).r * 5000.0;
+        if (fo < 0.05 + r2.x * 0.35 || hh < 0.0) continue;
+        vec2 d = tq - base; float u = d.x, v = -d.y, inside = 0.0, strokes = 0.0;
+        if (colder > 0.55 || hh > 1700.0){ // a pine: a narrow triangle on a short trunk
+          float H = 0.75 + 0.2 * r2.y, Wd = 0.2 + 0.05 * r1.x, b0 = 0.12;
+          float eh = b0 + (H - b0) * (1.0 - abs(u) / Wd);
+          inside = step(b0, v) * step(v, eh) * step(abs(u), Wd);
+          vec2 uv2 = vec2(u, v);
+          float outl = 1.0 - sm(0.025 - taa, 0.025 + taa, min(min(sdSeg(uv2, vec2(-Wd, b0), vec2(0.0, H)), sdSeg(uv2, vec2(0.0, H), vec2(Wd, b0))), sdSeg(uv2, vec2(-Wd, b0), vec2(Wd, b0))));
+          float trunk = 1.0 - sm(0.025 - taa, 0.025 + taa, sdSeg(uv2, vec2(0.0, 0.0), vec2(0.0, b0)));
+          float shadeS = inside * step(0.0, u) * (1.0 - sm(0.16, 0.3, abs(fract(v * 9.0) - 0.5)));
+          strokes = max(max(outl, trunk), shadeS * 0.8);
+        } else { // a broadleaf: a rounded crown on a trunk, shaded on one side
+          float R = 0.27 + 0.06 * r2.y; vec2 cc = vec2(0.0, 0.2 + R);
+          float e = length(vec2(u, v) - cc) / R; inside = step(e, 1.0);
+          float outl = 1.0 - sm(0.025 - taa, 0.025 + taa, abs(e - 1.0) * R);
+          float trunk = (1.0 - sm(0.025 - taa, 0.025 + taa, abs(u))) * step(0.0, v) * step(v, 0.22);
+          float shadeS = inside * sm(0.1, 0.4, dot(normalize(vec2(u, v) - cc + 1e-5), vec2(0.7, -0.7))) * (1.0 - sm(0.15, 0.28, abs(fract((u - v) * 10.0) - 0.5)));
+          strokes = max(max(outl, trunk), shadeS * 0.85);
+          inside = max(inside, trunk);
+        }
+        tsym = mix(tsym, 0.0, inside); tcov = max(tcov, inside);
+        tsym = max(tsym, strokes);
+      }
+      float tnear = 1.0 - sm(0.18, 0.4, taa);
+      float foTone = sm(0.05, 0.4, Ff.a) * 0.16;
+      // trees stand behind mountains; both go on clean parchment
+      float landMask = a * (1.0 - lakeA);
+      float tInk = mix(foTone, tsym, tnear) * (1.0 - cov * (1.0 - far)) * landMask;
+      lc = mix(lc, pap, tcov * tnear * (1.0 - cov) * landMask);
+      lc = mix(lc, ink, tInk * 0.85);
+      lc = mix(lc, pap, cov * (1.0 - far) * landMask);
+      lc = mix(lc, ink, mix(sym, toneM * 0.22, far) * landMask * 0.9);
+      // far out: a little hill-shading tone so the high ground still reads
+      vec2 gs = gb * 40.0; float hsd = clamp(dot(normalize(vec3(-gs, 1.0)), normalize(vec3(-0.6, -0.6, 0.75))) / 0.75, 0.0, 1.3);
+      lc *= mix(1.0, 0.85 + 0.15 * hsd, far * 0.6);
+      // the sea: a few wavering lines drawn round every coast, and a faint darker band against the shore
+      float wob = snoise(p / 4.0 + 3500.0) * 0.35;
+      float wd = dOut + wob, wfw = max(fwidth(wd), 1e-4);
+      float wl = 0.0;
+      for (int k = 0; k < 3; k++){ float pos = 1.6 + float(k) * 2.4 + float(k * k) * 0.9; wl = max(wl, (1.0 - sm(0.12, 0.12 + wfw, abs(wd - pos))) * (1.0 - float(k) * 0.25)); }
+      wl *= sm(1.4, 0.6, wfw);
+      vec3 sc = mix(sea * vec3(0.94, 0.92, 0.88), sea, sm(0.5, 6.0, dOut));
+      sc = mix(sc, ink, wl * 0.6);
+      sc = mix(sc, pap, sm(0.2, 0.6, Gg.a) * 0.7);
+      col = mix(sc, lc, a * (1.0 - lakeA));
+      col = mix(col, sc, lakeA * a);
+      // bold ink coastline and lake shores; rivers drawn in ink; roads dashed
+      float hw = max(fwidth(h), 1e-6), coast = 1.0 - clamp(abs(h) / hw - 1.0, 0.0, 1.0);
+      col = mix(col, ink, coast);
+      float lkE = 1.0 - clamp(abs(lakeA - 0.5) / max(fwidth(lakeA), 1e-4) * 0.5 - 0.6, 0.0, 1.0);
+      col = mix(col, ink, lkE * 0.95 * a);
+      float rivA = max(sm(0.32, 0.62, A.g), strA) * a * (1.0 - lakeA);
+      col = mix(col, ink, clamp(rivA, 0.0, 1.0) * 0.85);
+      float dash = sm(0.3, 0.45, fract(dot(p, vec2(0.7071)) * 0.8));
+      col = mix(col, vec3(0.42, 0.14, 0.08), roadA * 0.85 * mix(1.0, dash, pSharp));
+      float dots = 1.0 - sm(0.15, 0.3, abs(fract(dot(p, vec2(0.7071)) * 1.4) - 0.5));
+      col = mix(col, ink, trackA * 0.7 * mix(1.0, dots, pSharp));
     }
     if (!alt){
     // fresh lava glows through its cracks
@@ -2352,7 +2503,7 @@ const GL = (() => {
       gl.uniform1f(U.uShadow, sun.sh / 100); }
     gl.uniform1f(U.uTime, anim.on ? (performance.now() - anim.t0) / 1000 : anim.frozen);
     gl.uniform1f(U.uCloud, sun.cloud / 100);
-    gl.uniform1f(U.uStyle, mapStyle === "topo" ? 1 : mapStyle === "atlas" ? 2 : mapStyle === "water" ? 3 : 0);
+    gl.uniform1f(U.uStyle, mapStyle === "topo" ? 1 : mapStyle === "atlas" ? 2 : mapStyle === "water" ? 3 : mapStyle === "parch" ? 4 : 0);
     gl.uniform1f(U.uCoastD, 0.15 + 1.7 * S.land.detail / 100);
     gl.uniform1f(U.uDrift, S.climate.drift / 100);
     { const wv = windVec(); gl.uniform3f(U.uWind, wv[0], wv[1], sun.windStr / 100); }
@@ -2484,7 +2635,7 @@ function renderMap(live, opts) {
   else if (tool === "lava") buildLavaFields();
   else if (parts.g) { if (tool === "forest") buildForest(src); else buildSeaIce(src); }
   if (!GL) return renderMapCPU(live);
-  if (!live && (mapStyle === "atlas" || mapStyle === "water")) buildShoreDistance(src);
+  if (!live && (mapStyle === "atlas" || mapStyle === "water" || mapStyle === "parch")) buildShoreDistance(src);
   GL.upload(src, live, parts, live ? o.box : null);
   GL.draw();
 }
@@ -3196,6 +3347,7 @@ let labelMatch = true;
 const LABEL_MATCH = {
   topo: { fonts: { chancery: "classic", oldprint: "classic", brush: "classic", storybook: "engraved" }, ink: "#2b2520", edge: "#f7f4ec", water: "#1f4f7a" },
   atlas: { fonts: { classic: "oldprint", plain: "oldprint", brush: "chancery", region: "carved", water: "engraved", storybook: "engraved" }, ink: "#2a1d12", edge: "#efe6d2", water: "#2c4456" },
+  parch: { fonts: { classic: "chancery", plain: "chancery", oldprint: "chancery", brush: "chancery", water: "chancery", engraved: "storybook", atlas: "storybook", region: "carved" }, ink: "#2b1d10", edge: "#ead9b4", water: "#2b1d10" },
   water: { fonts: { classic: "storybook", plain: "storybook", oldprint: "storybook", chancery: "storybook", water: "storybook", engraved: "storybook", atlas: "storybook", region: "carved" }, ink: "#3a2a1e", edge: "#fbf8f0", water: "#2d5878" }
 };
 function shownLabel(it) {
@@ -4560,8 +4712,8 @@ document.querySelectorAll("#styleList button").forEach(b => b.onclick = () => {
 });
 $("labelMatch").onchange = () => { labelMatch = $("labelMatch").checked; guideDirty = true; drawMarks(); };
 syncStyleUI();
-$("shadeBtn").onclick = e => { e.stopPropagation(); toggleMenu("shadeMenu"); };
-$("shadeMenu").addEventListener("click", e => e.stopPropagation());
+$("lookBtn").onclick = e => { e.stopPropagation(); toggleMenu("lookMenu"); };
+$("lookMenu").addEventListener("click", e => e.stopPropagation());
 $("shadeAmt").oninput = () => { shade.amt = +$("shadeAmt").value; applyShade(); guideDirty = true; };
 document.querySelectorAll("#shadeMode button").forEach(b => b.onclick = () => { shade.mode = b.dataset.v; if (!shade.amt) shade.amt = 40; syncShadeUI(); guideDirty = true; });
 $("shadeExp").onchange = () => { shade.exp = $("shadeExp").checked; guideDirty = true; };
