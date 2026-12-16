@@ -218,8 +218,10 @@
         <div class="stylelist" id="styleList">
           <button data-v="photo" class="on"><b>Photoreal</b><span>The land as seen from above</span></button>
           <button data-v="topo"><b>Topographic</b><span>Contour lines, colours by height, water stepped by depth</span></button>
+          <button data-v="water"><b>Watercolour</b><span>Soft painted washes on textured paper, fading out across the sea</span></button>
           <button data-v="atlas"><b>Engraved atlas</b><span>An old printed atlas: pen-stroke slopes, rippling water lines and hand-tinted washes on aged paper</span></button>
         </div>
+        <label class="chk" style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:8px"><input type="checkbox" id="labelMatch" checked> Labels match the style</label>
         <p class="sub" style="margin:6px 0 0;max-width:240px">Same map, drawn differently. Your painting tools still work in any style, and exports use the style you pick.</p>
       </div>
     </div>
@@ -581,10 +583,11 @@ let journeyOpts = { js: "dots", col: "#8a1c1c", end: "arrow" }, selJ = null; // 
 let shade = { amt: 0, mode: "darken", exp: true };
 // map style: the same land drawn a different way (photo: photoreal, topo: topographic)
 let mapStyle = "photo";
-const STYLE_NAMES = { photo: "Photoreal", topo: "Topographic", atlas: "Engraved atlas" };
+const STYLE_NAMES = { photo: "Photoreal", topo: "Topographic", atlas: "Engraved atlas", water: "Watercolour" };
 function syncStyleUI() {
   document.querySelectorAll("#styleList button").forEach(b => b.classList.toggle("on", b.dataset.v === mapStyle));
   const l = document.getElementById("styleBtnL"); if (l) l.textContent = STYLE_NAMES[mapStyle] || "Photoreal";
+  const lm = document.getElementById("labelMatch"); if (lm) lm.checked = labelMatch;
 }
 function shadeFilter() {
   const a = shade.amt / 100; if (a <= 0) return "none";
@@ -1192,7 +1195,7 @@ const GL = (() => {
   uniform vec3 uWind; // the way the wind blows (x right, y down the map), and its strength
   uniform vec3 uSun; // unit vector toward the sun: x right, y down the map, z up
   uniform vec4 uElev;
-  uniform float uStyle; // 0: photoreal, 1: topographic, 2: engraved atlas
+  uniform float uStyle; // 0: photoreal, 1: topographic, 2: engraved atlas, 3: watercolour
   uniform sampler2D tS;   // style data: r: distance out from the shore (grid points), g: distance inland
   out vec4 o;
 
@@ -1928,7 +1931,7 @@ const GL = (() => {
       cl = mix(cl, brC, brN * wetK * 0.6);
     }
     vec3 col = mix(cs, cl, a);
-    bool topo = uStyle > 0.5 && uStyle < 1.5, atlas = uStyle > 1.5, alt = uStyle > 0.5;
+    bool topo = uStyle > 0.5 && uStyle < 1.5, atlas = uStyle > 1.5 && uStyle < 2.5, wcol = uStyle > 2.5, alt = uStyle > 0.5;
     if (topo){
       // ---- topographic: colour by height, shaded relief, contour lines, blue water stepped by depth ----
       float mH = hb * 5000.0; // metres; below zero is under the sea
@@ -2071,6 +2074,57 @@ const GL = (() => {
       col = mix(col, ink, mix(rEdge, roadA * 0.5, 1.0 - pSharp) * 0.9);
       float dash = sm(0.35, 0.5, fract(dot(p, vec2(0.7071)) * 1.1));
       col = mix(col, ink, trackA * 0.75 * mix(1.0, dash, pSharp));
+    } else if (wcol){
+      // ---- watercolour: pigment washes on cold-pressed paper; colours glaze over each other, pool at their edges and bloom ----
+      vec4 Ssd = texture(tS, st); float dOut = Ssd.r, dIn = Ssd.g;
+      float mH = hb * 5000.0;
+      float grain = snoise(p * 2.3 + 2200.0) * 0.5 + snoise(p * 5.3 + 2210.0) * 0.5;
+      vec3 paper = vec3(0.976, 0.966, 0.94) * (1.0 + 0.022 * grain);
+      float bloom = snoise(p / 22.0 + 2220.0) * 0.6 + snoise(p / 7.0 + 2230.0) * 0.4;
+      float bloom2 = snoise(p / 40.0 + 2240.0);
+      // land: sap green lowlands, yellow ochre uplands, violet-grey heights, white paper for snow
+      vec3 pg = mix(vec3(0.60, 0.73, 0.43), vec3(0.80, 0.71, 0.46), sm(300.0, 1300.0, mH));
+      pg = mix(pg, vec3(0.64, 0.60, 0.68), sm(1500.0, 2800.0, mH));
+      pg = mix(pg, vec3(0.88, 0.80, 0.60), sm(0.3, 0.7, A.a) * (1.0 - sm(300.0, 800.0, mH)) * 0.8);
+      float dab = 0.5 + 0.5 * snoise(p / 9.0 + 2250.0); // forests vary gently in strength, like a wash laid wet
+      // forest as soft painted areas: the forest map averaged over a few points, so it reads as a wash, not as single trees
+      vec2 fo = 2.0 / uMap; float fW = 0.0;
+      for (int q = 0; q < 9; q++){ vec2 o9 = vec2(float(q % 3) - 1.0, float(q / 3) - 1.0); fW += texture(tF, st + o9 * fo).a; }
+      fW = sm(0.04, 0.3, fW / 9.0 + snoise(p / 5.0 + 2290.0) * 0.04) * (1.0 - lakeA);
+      pg = mix(pg, vec3(0.36, 0.52, 0.33), fW * mix(0.62, 0.85, dab));
+      pg = mix(pg, vec3(0.55, 0.50, 0.48), sm(0.1, 0.6, Dd.b) * 0.7); // lava: a warm grey
+      float snowA = clamp(max(Cs.a, Ee.a), 0.0, 1.0);
+      float dens = clamp(0.58 + 0.16 * bloom + 0.1 * grain * sm(800.0, 2600.0, mH), 0.0, 1.0);
+      dens *= 1.0 - snowA * 0.92;
+      float rim = (1.0 - sm(0.3, 2.2, dIn)) * 0.3; // pigment pools at the edge of the wash, just inside the coast
+      vec3 lc = paper * mix(vec3(1.0), pg, clamp(dens + rim, 0.0, 1.0));
+      // shadows glazed on in blue-violet, a little stepped as a brush would lay them
+      vec2 gs = gb * 40.0; vec3 nrm = normalize(vec3(-gs, 1.0)); float hs = clamp(dot(nrm, normalize(vec3(-0.6, -0.6, 0.75))) / 0.75, 0.0, 1.4);
+      float shd = clamp(0.95 - hs, 0.0, 1.0); shd = sm(0.15, 0.4, shd) * 0.55 + shd * 0.45;
+      lc *= mix(vec3(1.0), mix(vec3(0.74, 0.72, 0.86), vec3(0.80, 0.84, 0.94), snowA), shd * 0.75);
+      lc *= mix(1.0, 1.06, sm(0.2, 0.6, hs - 1.0)); // sunlit faces lift toward the paper
+      lc *= 1.0 - 0.07 * sm(0.4, 0.9, snoise(p * 3.7 + 2270.0)) * dens * sm(800.0, 2600.0, mH); // granulation in the high ground
+      // sea and lakes: a cerulean wash, strongest at the shore, fading unevenly into bare paper, with a darker tide-line where it dried
+      float reach = 42.0 + 24.0 * bloom2 + 8.0 * bloom;
+      float seaW = 1.0 - sm(2.0, reach, dOut);
+      vec3 sp = mix(vec3(0.46, 0.67, 0.80), vec3(0.28, 0.50, 0.71), 1.0 - sm(0.0, 7.0, dOut));
+      float tide = sm(0.04, 0.16, seaW) * (1.0 - sm(0.16, 0.4, seaW));
+      vec3 sc = paper * mix(vec3(1.0), sp, clamp(seaW * 0.82 * (0.86 + 0.14 * bloom) + tide * 0.35, 0.0, 1.0));
+      vec3 lkc = paper * mix(vec3(1.0), mix(vec3(0.50, 0.70, 0.82), vec3(0.34, 0.56, 0.75), 1.0 - sm(0.0, 4.0, dOut)), 0.8);
+      sc = mix(sc, paper, sm(0.2, 0.6, Gg.a) * 0.85); // sea ice: bare paper
+      col = mix(sc, lc, a * (1.0 - lakeA));
+      col = mix(col, lkc, lakeA * a);
+      // fine sepia pen: a slightly broken coastline, lake shores, roads; rivers in a blue brush line
+      vec3 sep = vec3(0.33, 0.24, 0.17);
+      float hw = max(fwidth(h), 1e-6), coast = 1.0 - clamp(abs(h) / hw - 0.5, 0.0, 1.0);
+      col = mix(col, sep, coast * 0.7 * mix(0.55, 1.0, sm(-0.6, 0.2, snoise(p / 3.0 + 2280.0))));
+      float lkE = 1.0 - clamp(abs(lakeA - 0.5) / max(fwidth(lakeA), 1e-4) * 0.5 - 0.4, 0.0, 1.0);
+      col = mix(col, sep, lkE * 0.6 * a);
+      float rivA = max(sm(0.32, 0.62, A.g), strA) * a * (1.0 - lakeA);
+      col = mix(col, col * vec3(0.55, 0.70, 0.88), clamp(rivA, 0.0, 1.0) * 0.9);
+      col = mix(col, sep, roadA * 0.7);
+      float dash = sm(0.35, 0.5, fract(dot(p, vec2(0.7071)) * 1.1));
+      col = mix(col, sep, trackA * 0.6 * mix(1.0, dash, pSharp));
     }
     if (!alt){
     // fresh lava glows through its cracks
@@ -2298,7 +2352,7 @@ const GL = (() => {
       gl.uniform1f(U.uShadow, sun.sh / 100); }
     gl.uniform1f(U.uTime, anim.on ? (performance.now() - anim.t0) / 1000 : anim.frozen);
     gl.uniform1f(U.uCloud, sun.cloud / 100);
-    gl.uniform1f(U.uStyle, mapStyle === "topo" ? 1 : mapStyle === "atlas" ? 2 : 0);
+    gl.uniform1f(U.uStyle, mapStyle === "topo" ? 1 : mapStyle === "atlas" ? 2 : mapStyle === "water" ? 3 : 0);
     gl.uniform1f(U.uCoastD, 0.15 + 1.7 * S.land.detail / 100);
     gl.uniform1f(U.uDrift, S.climate.drift / 100);
     { const wv = windVec(); gl.uniform3f(U.uWind, wv[0], wv[1], sun.windStr / 100); }
@@ -2430,7 +2484,7 @@ function renderMap(live, opts) {
   else if (tool === "lava") buildLavaFields();
   else if (parts.g) { if (tool === "forest") buildForest(src); else buildSeaIce(src); }
   if (!GL) return renderMapCPU(live);
-  if (!live && mapStyle === "atlas") buildShoreDistance(src);
+  if (!live && (mapStyle === "atlas" || mapStyle === "water")) buildShoreDistance(src);
   GL.upload(src, live, parts, live ? o.box : null);
   GL.draw();
 }
@@ -3137,6 +3191,18 @@ function drawMedal(g, x, y, r, look) {
 const labelLines = it => String(it.text).split("\n").map(t => t.trim()).filter((t, i, a) => t || a.length === 1).slice(0, 2);
 const LABEL_DEFAULT = { bold: false, ink: "style", fill: "#22170c", edge: "#f4ecd6", calm: 0, shadow: 0, lines: "none", lineStyle: "diamond", lineColor: "", lineGap: 50 };
 const labelOpt = it => ({ ...LABEL_DEFAULT, ...it });
+// "labels match the style": in the drawn styles, each label is shown in lettering and ink that suit the map, without changing its own settings
+let labelMatch = true;
+const LABEL_MATCH = {
+  topo: { fonts: { chancery: "classic", oldprint: "classic", brush: "classic", storybook: "engraved" }, ink: "#2b2520", edge: "#f7f4ec", water: "#1f4f7a" },
+  atlas: { fonts: { classic: "oldprint", plain: "oldprint", brush: "chancery", region: "carved", water: "engraved", storybook: "engraved" }, ink: "#2a1d12", edge: "#efe6d2", water: "#2c4456" },
+  water: { fonts: { classic: "storybook", plain: "storybook", oldprint: "storybook", chancery: "storybook", water: "storybook", engraved: "storybook", atlas: "storybook", region: "carved" }, ink: "#3a2a1e", edge: "#fbf8f0", water: "#2d5878" }
+};
+function shownLabel(it) {
+  const m = labelMatch && LABEL_MATCH[mapStyle]; if (!m || it.k !== "label") return it;
+  const style = m.fonts[it.style] || it.style, wet = it.style === "water";
+  return { ...it, style, ink: "custom", fill: wet ? m.water : m.ink, edge: m.edge, lineColor: it.lineColor ? (wet ? m.water : m.ink) : "" };
+}
 const hexRgb = h => { const n = parseInt(String(h).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 const rgba = (h, a) => { const c = hexRgb(h); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
 const lumOf = h => { const c = hexRgb(h); return (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) / 255; };
@@ -3285,7 +3351,7 @@ function itemHit(gx, gy, only) {
     if (it.k === "medal") { if (Math.hypot(gx - it.x, gy - it.y) < MEDAL_R[it.kind] * it.size / 100 * 1.2) return n; }
     else if (it.k === "beat") { if (Math.hypot(gx - it.x, gy - it.y) < BEAT_R * it.size / 100 * 1.25) return n; }
     else {
-      const st = LABEL_STYLES[it.style] || LABEL_STYLES.classic;
+      const st = LABEL_STYLES[shownLabel(it).style] || LABEL_STYLES.classic;
       mc.font = `${st.italic ? "italic " : ""}${st.weight} ${it.size * (st.scale || 1)}px ${st.font}`;
       const ls = labelLines(it), w = Math.max(...ls.map(t => mc.measureText(st.caps ? t.toUpperCase() : t).width)) * (1 + st.spacing) + 2, ps = it.size * (st.scale || 1);
       if (Math.abs(gx - it.x) < w / 2 && Math.abs(gy - it.y) < ps * 0.65 + (ls.length - 1) * ps * 0.56) return n;
@@ -3452,7 +3518,7 @@ function drawItems(g, k, ox, oy, showSel) {
       if (showSel && n === selItem) { g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 4, 0, 6.2832); g.stroke(); g.restore(); }
     }
     else {
-      const [w, px, nl, lh, ex] = drawLabel(g, x, y, it, k), hh = px * 0.65 + (nl - 1) * lh / 2 + ex;
+      const [w, px, nl, lh, ex] = drawLabel(g, x, y, shownLabel(it), k), hh = px * 0.65 + (nl - 1) * lh / 2 + ex;
       if (showSel && n === selItem) { g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.strokeRect(x - w / 2 - 4, y - hh, w + 8, hh * 2); g.restore(); }
     }
     if (showSel && n === selItem && it.k === "medal") { const r = MEDAL_R[it.kind] * it.size / 100 * k + 4; g.save(); g.setLineDash([4, 3]); g.strokeStyle = "rgba(217,163,91,0.95)"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.stroke(); g.restore(); }
@@ -4490,8 +4556,9 @@ $("styleMenu").addEventListener("click", e => e.stopPropagation());
 document.querySelectorAll("#styleList button").forEach(b => b.onclick = () => {
   mapStyle = b.dataset.v; syncStyleUI(); guideDirty = true;
   if (view !== "map") setView("map"); else render();
-  setStatus(STYLE_NAMES[mapStyle] + " style");
+  drawMarks(); setStatus(STYLE_NAMES[mapStyle] + " style");
 });
+$("labelMatch").onchange = () => { labelMatch = $("labelMatch").checked; guideDirty = true; drawMarks(); };
 syncStyleUI();
 $("shadeBtn").onclick = e => { e.stopPropagation(); toggleMenu("shadeMenu"); };
 $("shadeMenu").addEventListener("click", e => e.stopPropagation());
@@ -4595,7 +4662,7 @@ $("newBtn").onclick = () => {
   snapshot("Start over");
   L.fill(0); T.fill(0); Rg.fill(128); Cg.fill(128); M.fill(0); D.fill(0); aged = false; weathered = false;
   SURF.forEach(a => a.fill(0)); Rn.fill(128); Cd.fill(128); Lk.fill(0); Ld.fill(128); Ip.fill(128); FoN.fill(0); FoB.fill(0); FoI.fill(0); FoX.fill(0); Gz.fill(0); SIp.fill(0); Sc.fill(0); SHp.fill(0); Jg.fill(0); LvT.fill(0); climDirty = true;
-  volcanoes = []; selV = -1; LvR.fill(0); LvF.fill(0); LvO.fill(0); LvA.fill(0); Tb.fill(0); TbH.fill(0); steamSrc = []; paths = []; curPath = null; items = []; selItem = -1; mapLayers = [{ id: 1, name: "Base", on: true }]; activeLayer = 1; syncLayerUI(); shade = { amt: 0, mode: "darken", exp: true }; syncShadeUI(); mapStyle = "photo"; syncStyleUI(); LiftA.fill(1); FoM.fill(128); clearSelection(); drawPaths(); rasterStreams(); if ($("markCan")) { syncItemPanel(); drawMarks(); } syncVolcanoPanel(); drawVolMarks();
+  volcanoes = []; selV = -1; LvR.fill(0); LvF.fill(0); LvO.fill(0); LvA.fill(0); Tb.fill(0); TbH.fill(0); steamSrc = []; paths = []; curPath = null; items = []; selItem = -1; mapLayers = [{ id: 1, name: "Base", on: true }]; activeLayer = 1; syncLayerUI(); shade = { amt: 0, mode: "darken", exp: true }; syncShadeUI(); mapStyle = "photo"; labelMatch = true; syncStyleUI(); LiftA.fill(1); FoM.fill(128); clearSelection(); drawPaths(); rasterStreams(); if ($("markCan")) { syncItemPanel(); drawMarks(); } syncVolcanoPanel(); drawVolMarks();
   compose(true); render();
   $("empty").style.display = "";
   setStatus("Started over with an empty sea. Undo brings the old map back.");
@@ -4641,7 +4708,7 @@ function askChoice(msg, labels) {
 function mapSettings() {
   return { sandTone: S.height.tone, natLakes: S.land.lakes, mapKm, natGlaciers: S.climate.glaciers, groundTexture: S.climate.texture, sun: { ...sun },
     natForests: S.forest.natural, dunes: S.height.dunes, frozenSeas: S.climate.frozen, iceDrift: S.climate.drift, coastDetail: S.land.detail,
-    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, layers: mapLayers, activeLayer, shade, mapStyle, aged, weathered, ageMix, scaleBar: { ...scaleOpts, show: $("barOnExport").checked } };
+    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, layers: mapLayers, activeLayer, shade, mapStyle, labelMatch, aged, weathered, ageMix, scaleBar: { ...scaleOpts, show: $("barOnExport").checked } };
 }
 function previewPng() {
   const src = view === "map" && GL ? GL.canvas : canvas;
@@ -4717,7 +4784,7 @@ function applyMap(d, layers) {
   mapLayers = Array.isArray(d.layers) && d.layers.length ? d.layers.map(l => ({ id: l.id | 0 || 1, name: String(l.name || "Layer"), on: l.on !== false })) : [{ id: 1, name: "Base", on: true }];
   activeLayer = mapLayers.some(l => l.id === d.activeLayer) ? d.activeLayer : mapLayers[0].id; reviveLayers(); syncLayerUI();
   shade = d.shade && typeof d.shade === "object" ? { amt: Math.max(0, Math.min(90, d.shade.amt | 0)), mode: ["darken", "lighten", "mute"].includes(d.shade.mode) ? d.shade.mode : "darken", exp: d.shade.exp !== false }   : { amt: 0, mode: "darken", exp: true }; syncShadeUI();
-  mapStyle = STYLE_NAMES[d.mapStyle] ? d.mapStyle : "photo"; syncStyleUI();
+  mapStyle = STYLE_NAMES[d.mapStyle] ? d.mapStyle : "photo"; labelMatch = d.labelMatch !== false; syncStyleUI();
   if (d.scaleBar) { const { show, ...rest } = d.scaleBar; Object.assign(scaleOpts, rest); $("barOnExport").checked = show !== false; syncScaleUI(); }
   aged = !!d.aged; if (!aged) D.fill(0); weathered = !!d.weathered; ageMix = d.ageMix == null ? 1 : d.ageMix;
   clearSelection(); drawPaths(); rasterStreams(); syncItemPanel(); drawMarks(); syncVolcanoPanel(); drawVolMarks();
