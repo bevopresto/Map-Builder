@@ -73,7 +73,7 @@ jobs:
   # The Mac version builds after Windows, then adds its files to the same release
   mac:
     needs: windows
-    runs-on: macos-latest
+    runs-on: macos-14 # Apple Silicon; a larger pool of build machines than macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

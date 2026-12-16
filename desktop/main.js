@@ -169,6 +169,13 @@ function checkForUpdates() {
   autoUpdater.on("update-downloaded", info => { updateReady = info.version; buildMenu(); send("update-ready", info.version); });
   autoUpdater.on("error", err => {
     ulog("error", "Update failed:", err);
+    // a new version whose Mac build hasn't been added yet: GitHub builds Windows first, the Mac version follows. Not an error worth a fuss
+    if (isMac && /latest-mac\.yml/.test(String(err && err.message || err)) && /404/.test(String(err && err.message || err))) {
+      send("update-status", "A new version is on its way: its Mac build isn't ready yet. The app checks again by itself.");
+      if (manualCheck) { manualCheck = false; dialog.showMessageBox(win, { type: "info", message: "A new version is nearly ready", detail: "GitHub has built the Windows version and is still building the Mac one. Try Help → Check for updates again a little later." }); }
+      setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 20 * 60 * 1000);
+      return;
+    }
     send("update-status", "The app couldn't update itself (" + String(err && err.message || err).split("\n")[0].slice(0, 120) + "). Help → Check for updates tries again.");
     if (manualCheck) { manualCheck = false; dialog.showMessageBox(win, { type: "warning", message: "The update check didn't work", detail: String(err && err.message || err).split("\n")[0] + "\n\nDetails are in updates.log (Help → Show update log)." }); }
   });
