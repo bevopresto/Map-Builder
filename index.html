@@ -38,6 +38,11 @@
   #sbOpts .seg button{font-size:12px;padding:5px 4px}
   #scaleMenu{width:300px}
   #fmtBtn.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 22%, transparent);color:var(--text)}
+  .stylelist{display:flex;flex-direction:column;gap:4px}
+  .stylelist button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:7px 9px;border-radius:8px;border:1px solid transparent;background:rgba(255,255,255,0.03);color:var(--muted);cursor:pointer;font-size:12px}
+  .stylelist button b{color:var(--text);font-size:13px;font-weight:600}
+  .stylelist button, .stylelist button span{white-space:normal;line-height:1.3}
+  .stylelist button.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 14%, transparent)}
   #shadeBtn.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 22%, transparent);color:var(--text)}
   #stage.fmtbrush{cursor:copy}
   .pickrow{display:flex;gap:10px;margin:8px 0 6px}
@@ -205,6 +210,16 @@
         <label class="slider">Wind from <span id="windDirV"></span><input type="range" id="windDir" min="0" max="355" step="5" value="290"></label>
         <label class="slider">Wind strength <span id="windStrV"></span><input type="range" id="windStr" min="0" max="100" value="50"></label>
         <button id="sunReset">Reset sun and wind</button>
+      </div>
+    </div>
+    <div class="pop">
+      <button id="styleBtn" class="ib" title="Draw the same map in a different style"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18c3-1 4-4 7-4s4 3 7 3 3-1 4-2"/><path d="M3 12c3-1 4-4 7-4s4 3 7 3 3-1 4-2"/><path d="M3 6c3-1 4-3 7-3"/></svg><span id="styleBtnL">Photoreal</span> ▾</button>
+      <div class="menu sunmenu" id="styleMenu" hidden style="min-width:260px">
+        <div class="stylelist" id="styleList">
+          <button data-v="photo" class="on"><b>Photoreal</b><span>The land as seen from above</span></button>
+          <button data-v="topo"><b>Topographic</b><span>Contour lines, colours by height, water stepped by depth</span></button>
+        </div>
+        <p class="sub" style="margin:6px 0 0;max-width:240px">Same map, drawn differently. Your painting tools still work in any style, and exports use the style you pick.</p>
       </div>
     </div>
     <div class="pop">
@@ -563,6 +578,13 @@ const layerOn = o => { const l = mapLayers.find(q => q.id === (o.L || 1)); retur
 let journeyOpts = { js: "dots", col: "#8a1c1c", end: "arrow" }, selJ = null; // selJ: the journey picked for editing
 // shade: fades the landscape back behind journeys, labels and markers (a view setting, saved with the map)
 let shade = { amt: 0, mode: "darken", exp: true };
+// map style: the same land drawn a different way (photo: photoreal, topo: topographic)
+let mapStyle = "photo";
+const STYLE_NAMES = { photo: "Photoreal", topo: "Topographic" };
+function syncStyleUI() {
+  document.querySelectorAll("#styleList button").forEach(b => b.classList.toggle("on", b.dataset.v === mapStyle));
+  const l = document.getElementById("styleBtnL"); if (l) l.textContent = STYLE_NAMES[mapStyle] || "Photoreal";
+}
 function shadeFilter() {
   const a = shade.amt / 100; if (a <= 0) return "none";
   if (shade.mode === "lighten") return `contrast(${(1 - a * 0.75).toFixed(3)}) brightness(${(1 + a * 0.5).toFixed(3)}) saturate(${(1 - a * 0.4).toFixed(3)})`;
@@ -1169,6 +1191,7 @@ const GL = (() => {
   uniform vec3 uWind; // the way the wind blows (x right, y down the map), and its strength
   uniform vec3 uSun; // unit vector toward the sun: x right, y down the map, z up
   uniform vec4 uElev;
+  uniform float uStyle; // 0: photoreal, 1: topographic
   out vec4 o;
 
   // --- simplex noise (Ashima / Stefan Gustavson, MIT) ---
@@ -1903,6 +1926,57 @@ const GL = (() => {
       cl = mix(cl, brC, brN * wetK * 0.6);
     }
     vec3 col = mix(cs, cl, a);
+    bool topo = uStyle > 0.5;
+    if (topo){
+      // ---- topographic: colour by height, shaded relief, contour lines, blue water stepped by depth ----
+      float mH = hb * 5000.0; // metres; below zero is under the sea
+      vec2 gs = gb * 40.0; vec3 nrm = normalize(vec3(-gs, 1.0));
+      vec3 Ls = normalize(vec3(-0.6, -0.6, 0.75)); // relief is lit from the north-west, as on printed maps
+      float hs = clamp(dot(nrm, Ls), 0.0, 1.0) / Ls.z;
+      // land: green lowlands through tan and brown to grey, then snow
+      vec3 t0 = vec3(0.64, 0.77, 0.56), t1 = vec3(0.78, 0.83, 0.60), t2 = vec3(0.89, 0.85, 0.63), t3 = vec3(0.86, 0.74, 0.55), t4 = vec3(0.75, 0.62, 0.50), t5 = vec3(0.70, 0.65, 0.62), t6 = vec3(0.95, 0.95, 0.96);
+      float hm = max(mH, 0.0);
+      vec3 lc = mix(t0, t1, sm(0.0, 250.0, hm));
+      lc = mix(lc, t2, sm(250.0, 700.0, hm)); lc = mix(lc, t3, sm(700.0, 1300.0, hm));
+      lc = mix(lc, t4, sm(1300.0, 2100.0, hm)); lc = mix(lc, t5, sm(2100.0, 3000.0, hm)); lc = mix(lc, t6, sm(3200.0, 4200.0, hm));
+      lc = mix(lc, vec3(0.94, 0.89, 0.70), sm(0.3, 0.7, A.a) * (1.0 - sm(300.0, 800.0, hm)) * 0.7); // sand
+      lc = mix(lc, vec3(0.50, 0.68, 0.44), foMask * 0.45); // woodland, a deeper green
+      lc = mix(lc, vec3(0.97, 0.98, 1.0), clamp(max(Cs.a, Ee.a), 0.0, 1.0) * 0.85); // snow and glaciers
+      lc = mix(lc, vec3(0.56, 0.53, 0.52), sm(0.1, 0.6, Dd.b) * 0.5); // lava rock, a soft grey
+      lc *= mix(1.0, 0.62 + 0.5 * hs, 0.85);
+      // land contours every 100 m, with a heavier index line every 500 m; they thin out where they'd crowd together
+      float cm = mH / 100.0, cfw = max(fwidth(cm), 1e-5);
+      float cLine = 1.0 - clamp(abs(fract(cm + 0.5) - 0.5) / cfw - 0.25, 0.0, 1.0);
+      float cm5 = mH / 500.0, cfw5 = max(fwidth(cm5), 1e-5);
+      float cIdx = 1.0 - clamp(abs(fract(cm5 + 0.5) - 0.5) / cfw5 - 0.7, 0.0, 1.0);
+      float landOnly = a * (1.0 - lakeA) * sm(1.0, 15.0, mH);
+      float iceC = clamp(max(Cs.a, Ee.a), 0.0, 1.0); // on snow and ice the contours are drawn in blue, as on real maps
+      lc = mix(lc, mix(vec3(0.55, 0.39, 0.25), vec3(0.45, 0.58, 0.72), iceC), cLine * 0.45 * sm(0.45, 0.15, cfw) * landOnly);
+      lc = mix(lc, mix(vec3(0.46, 0.30, 0.18), vec3(0.32, 0.47, 0.64), iceC), cIdx * 0.65 * sm(0.4, 0.12, cfw5) * landOnly);
+      // lakes: flat pale blue
+      lc = mix(lc, vec3(0.70, 0.84, 0.93), lakeA);
+      // sea: paler near the shore, deeper blue offshore, in steps, with a fine line at each step
+      float dep = max(-mH, 0.0), tq = clamp(log(1.0 + dep / 25.0) / log(1.0 + 4000.0 / 25.0), 0.0, 1.0) * 7.0;
+      float band = floor(tq) / 7.0;
+      vec3 sc = mix(vec3(0.82, 0.92, 0.97), vec3(0.42, 0.60, 0.77), band);
+      float bfw = max(fwidth(tq), 1e-5), bLine = 1.0 - clamp(abs(fract(tq + 0.5) - 0.5) / bfw - 0.25, 0.0, 1.0);
+      sc = mix(sc, vec3(0.30, 0.48, 0.66), bLine * 0.35 * sm(0.5, 0.15, bfw) * sm(2.0, 10.0, dep));
+      sc = mix(sc, vec3(0.93, 0.96, 0.99), sm(0.2, 0.6, Gg.a) * 0.85); // sea ice
+      col = mix(sc, lc, a);
+      // the coastline: a crisp dark blue line
+      float hw = max(fwidth(h), 1e-6), coast = 1.0 - clamp(abs(h) / hw - 0.6, 0.0, 1.0);
+      col = mix(col, vec3(0.16, 0.32, 0.48), coast * 0.9);
+      float lkE = 1.0 - clamp(abs(lakeA - 0.5) / max(fwidth(lakeA), 1e-4) * 0.5 - 0.3, 0.0, 1.0);
+      col = mix(col, vec3(0.20, 0.40, 0.58), lkE * 0.7 * a);
+      // rivers and streams in blue, tracks dashed brown, roads in red with a dark casing
+      float rivA = max(sm(0.25, 0.55, A.g), strA) * a * (1.0 - lakeA);
+      col = mix(col, vec3(0.26, 0.52, 0.78), clamp(rivA, 0.0, 1.0) * 0.95);
+      float dash = sm(0.3, 0.5, fract(dot(p, vec2(0.7071)) * 0.9));
+      col = mix(col, vec3(0.42, 0.30, 0.20), trackA * 0.8 * mix(1.0, dash, pSharp));
+      col = mix(col, vec3(0.20, 0.12, 0.10), sm(0.15, 0.4, Pt.r) * 0.85 * pSharp);
+      col = mix(col, vec3(0.80, 0.22, 0.16), roadA * 0.95);
+    }
+    if (!topo){
     // fresh lava glows through its cracks
     // fresh lava is mostly black crust: the glow shows only through thin, branching seams, brightest near its source
     // and at the flow's front, with the odd molten pool; steam wisps drift off it with the wind
@@ -2001,6 +2075,7 @@ const GL = (() => {
         col *= mix(vec3(1.0), mix(cool, warm, sm(0.15, 0.85, litK)), golden);
       }
     }
+    } // end of the photoreal-only extras
     if (calmA > 0.001){ // lower the contrast and shift the tone toward the lettering's edge colour
       // squeeze the brightness range toward one even tone (light behind dark lettering, dark behind light), keeping a hint of the land's colour
       float L = dot(col, vec3(0.3, 0.59, 0.11)), Lt = calmT > 0.5 ? 0.72 : 0.2, Lq = mix(L, Lt, 0.8);
@@ -2008,7 +2083,7 @@ const GL = (() => {
       vec3 quiet = mix(vec3(Lq), clamp(hue * Lq, 0.0, 1.0), 0.45) * (calmT > 0.5 ? vec3(1.0, 0.98, 0.93) : vec3(1.0));
       col = mix(col, quiet, calmA * 0.9);
     }
-    if (uCloud > 0.001){
+    if (uCloud > 0.001 && !topo){
       float cf = cloudField(p), cover = mix(0.86, 0.5, uCloud);
       // the shadow falls away from the sun; the cloud itself sits a little toward it
       float cs2 = cloudField(p + normalize(uSun.xy + 1e-5) * (10.0 / max(uSun.z, 0.25)));
@@ -2033,7 +2108,7 @@ const GL = (() => {
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const U = {}; for (const n of ["tH", "tA", "tB", "tC", "tD", "tE", "tF", "tG", "tI", "tJ", "tK", "uSteamN", "uDune", "uVolN", "uRect", "uRes", "uMap", "uRel", "uTone", "uAged", "uPx", "uLive", "uElev", "uCrisp", "uTex", "uShadow", "uSun", "uTime", "uCloud", "uCoastD", "uDrift", "uWorld", "uWind"]) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ["tH", "tA", "tB", "tC", "tD", "tE", "tF", "tG", "tI", "tJ", "tK", "uSteamN", "uDune", "uStyle", "uVolN", "uRect", "uRes", "uMap", "uRel", "uTone", "uAged", "uPx", "uLive", "uElev", "uCrisp", "uTex", "uShadow", "uSun", "uTime", "uCloud", "uCoastD", "uDrift", "uWorld", "uWind"]) U[n] = gl.getUniformLocation(prog, n);
   function mkTex(unit, ifmt, fmt, filter) {
     const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texStorage2D(gl.TEXTURE_2D, 1, ifmt, W, H);
@@ -2126,6 +2201,7 @@ const GL = (() => {
       gl.uniform1f(U.uShadow, sun.sh / 100); }
     gl.uniform1f(U.uTime, anim.on ? (performance.now() - anim.t0) / 1000 : anim.frozen);
     gl.uniform1f(U.uCloud, sun.cloud / 100);
+    gl.uniform1f(U.uStyle, mapStyle === "topo" ? 1 : 0);
     gl.uniform1f(U.uCoastD, 0.15 + 1.7 * S.land.detail / 100);
     gl.uniform1f(U.uDrift, S.climate.drift / 100);
     { const wv = windVec(); gl.uniform3f(U.uWind, wv[0], wv[1], sun.windStr / 100); }
@@ -4275,6 +4351,14 @@ function syncSun() {
   $("windDirV").textContent = (sun.windDir ?? 290) + "° " + COMPASS[Math.round((sun.windDir ?? 290) / 22.5) % 16]; $("windStrV").textContent = sun.windStr ?? 50;
 }
 $("sunBtn").onclick = e => { e.stopPropagation(); toggleMenu("sunMenu"); };
+$("styleBtn").onclick = e => { e.stopPropagation(); toggleMenu("styleMenu"); };
+$("styleMenu").addEventListener("click", e => e.stopPropagation());
+document.querySelectorAll("#styleList button").forEach(b => b.onclick = () => {
+  mapStyle = b.dataset.v; syncStyleUI(); guideDirty = true;
+  if (view !== "map") setView("map"); else render();
+  setStatus(STYLE_NAMES[mapStyle] + " style");
+});
+syncStyleUI();
 $("shadeBtn").onclick = e => { e.stopPropagation(); toggleMenu("shadeMenu"); };
 $("shadeMenu").addEventListener("click", e => e.stopPropagation());
 $("shadeAmt").oninput = () => { shade.amt = +$("shadeAmt").value; applyShade(); guideDirty = true; };
@@ -4377,7 +4461,7 @@ $("newBtn").onclick = () => {
   snapshot("Start over");
   L.fill(0); T.fill(0); Rg.fill(128); Cg.fill(128); M.fill(0); D.fill(0); aged = false; weathered = false;
   SURF.forEach(a => a.fill(0)); Rn.fill(128); Cd.fill(128); Lk.fill(0); Ld.fill(128); Ip.fill(128); FoN.fill(0); FoB.fill(0); FoI.fill(0); FoX.fill(0); Gz.fill(0); SIp.fill(0); Sc.fill(0); SHp.fill(0); Jg.fill(0); LvT.fill(0); climDirty = true;
-  volcanoes = []; selV = -1; LvR.fill(0); LvF.fill(0); LvO.fill(0); LvA.fill(0); Tb.fill(0); TbH.fill(0); steamSrc = []; paths = []; curPath = null; items = []; selItem = -1; mapLayers = [{ id: 1, name: "Base", on: true }]; activeLayer = 1; syncLayerUI(); shade = { amt: 0, mode: "darken", exp: true }; syncShadeUI(); LiftA.fill(1); FoM.fill(128); clearSelection(); drawPaths(); rasterStreams(); if ($("markCan")) { syncItemPanel(); drawMarks(); } syncVolcanoPanel(); drawVolMarks();
+  volcanoes = []; selV = -1; LvR.fill(0); LvF.fill(0); LvO.fill(0); LvA.fill(0); Tb.fill(0); TbH.fill(0); steamSrc = []; paths = []; curPath = null; items = []; selItem = -1; mapLayers = [{ id: 1, name: "Base", on: true }]; activeLayer = 1; syncLayerUI(); shade = { amt: 0, mode: "darken", exp: true }; syncShadeUI(); mapStyle = "photo"; syncStyleUI(); LiftA.fill(1); FoM.fill(128); clearSelection(); drawPaths(); rasterStreams(); if ($("markCan")) { syncItemPanel(); drawMarks(); } syncVolcanoPanel(); drawVolMarks();
   compose(true); render();
   $("empty").style.display = "";
   setStatus("Started over with an empty sea. Undo brings the old map back.");
@@ -4423,7 +4507,7 @@ function askChoice(msg, labels) {
 function mapSettings() {
   return { sandTone: S.height.tone, natLakes: S.land.lakes, mapKm, natGlaciers: S.climate.glaciers, groundTexture: S.climate.texture, sun: { ...sun },
     natForests: S.forest.natural, dunes: S.height.dunes, frozenSeas: S.climate.frozen, iceDrift: S.climate.drift, coastDetail: S.land.detail,
-    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, layers: mapLayers, activeLayer, shade, aged, weathered, ageMix, scaleBar: { ...scaleOpts, show: $("barOnExport").checked } };
+    currents: { strength: S.climate.currents, silt: S.climate.silt, swirl: S.climate.swirl, seed: curSeed }, volcanoes, paths, items, layers: mapLayers, activeLayer, shade, mapStyle, aged, weathered, ageMix, scaleBar: { ...scaleOpts, show: $("barOnExport").checked } };
 }
 function previewPng() {
   const src = view === "map" && GL ? GL.canvas : canvas;
@@ -4498,7 +4582,8 @@ function applyMap(d, layers) {
   items = Array.isArray(d.items) ? d.items : []; selItem = -1;
   mapLayers = Array.isArray(d.layers) && d.layers.length ? d.layers.map(l => ({ id: l.id | 0 || 1, name: String(l.name || "Layer"), on: l.on !== false })) : [{ id: 1, name: "Base", on: true }];
   activeLayer = mapLayers.some(l => l.id === d.activeLayer) ? d.activeLayer : mapLayers[0].id; reviveLayers(); syncLayerUI();
-  shade = d.shade && typeof d.shade === "object" ? { amt: Math.max(0, Math.min(90, d.shade.amt | 0)), mode: ["darken", "lighten", "mute"].includes(d.shade.mode) ? d.shade.mode : "darken", exp: d.shade.exp !== false } : { amt: 0, mode: "darken", exp: true }; syncShadeUI();
+  shade = d.shade && typeof d.shade === "object" ? { amt: Math.max(0, Math.min(90, d.shade.amt | 0)), mode: ["darken", "lighten", "mute"].includes(d.shade.mode) ? d.shade.mode : "darken", exp: d.shade.exp !== false }   : { amt: 0, mode: "darken", exp: true }; syncShadeUI();
+  mapStyle = STYLE_NAMES[d.mapStyle] ? d.mapStyle : "photo"; syncStyleUI();
   if (d.scaleBar) { const { show, ...rest } = d.scaleBar; Object.assign(scaleOpts, rest); $("barOnExport").checked = show !== false; syncScaleUI(); }
   aged = !!d.aged; if (!aged) D.fill(0); weathered = !!d.weathered; ageMix = d.ageMix == null ? 1 : d.ageMix;
   clearSelection(); drawPaths(); rasterStreams(); syncItemPanel(); drawMarks(); syncVolcanoPanel(); drawVolMarks();
